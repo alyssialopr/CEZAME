@@ -195,6 +195,27 @@ export interface GlobalVisitStats {
   platforms: Record<string, number>;
 }
 
+export type TimeSeriesRange = '7d' | '30d' | '90d' | 'all';
+export type TimeSeriesGranularity = 'day' | 'week';
+
+export interface TimeSeriesPoint {
+  date: string;
+  sessions: number;
+  screenViews: number;
+  activeUsers: number;
+  lessonsOpened: number;
+  lessonsCompleted: number;
+  questionsTotal: number;
+  questionsCorrect: number;
+  successRate: number | null;
+}
+
+export interface ActivityTimeSeriesResponse {
+  range: TimeSeriesRange;
+  granularity: TimeSeriesGranularity;
+  points: TimeSeriesPoint[];
+}
+
 export interface ActivityStats {
   totalEvents: number;
   eventsToday: number;
