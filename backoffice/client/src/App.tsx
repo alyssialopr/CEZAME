@@ -13,6 +13,7 @@ import { Users } from './pages/Users.js';
 import { Admins } from './pages/Admins.js';
 import { AuditLogs } from './pages/AuditLogs.js';
 import { ActivityFeed } from './pages/ActivityFeed.js';
+import { Settings } from './pages/Settings.js';
 
 export const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user, loading } = useAuth();
@@ -61,6 +62,7 @@ export const App: React.FC = () => {
             <Route path="activity" element={<ActivityFeed />} />
             <Route path="admins" element={<Admins />} />
             <Route path="audit-logs" element={<AuditLogs />} />
+            <Route path="settings" element={<Settings />} />
           </Route>
 
           {/* Fallback */}
