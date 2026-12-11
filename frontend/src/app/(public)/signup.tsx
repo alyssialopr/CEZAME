@@ -22,14 +22,19 @@ export default function SignupScreen() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
+  const [pendingConfirmationEmail, setPendingConfirmationEmail] = useState<string | null>(null);
+  const [resendLoading, setResendLoading] = useState(false);
+  const [resendMessage, setResendMessage] = useState<string | null>(null);
 
   async function signUpWithEmail() {
     setLoading(true);
+    setResendMessage(null);
+    const trimmedEmail = email.trim();
     const {
       data: { session },
       error,
     } = await supabase.auth.signUp({
-      email: email,
+      email: trimmedEmail,
       password: password,
       options: {
         data: {
@@ -41,9 +46,31 @@ export default function SignupScreen() {
     if (error) {
       Alert.alert('Erreur', error.message);
     } else if (!session) {
+      setPendingConfirmationEmail(trimmedEmail);
       Alert.alert('Vérifie tes emails', 'Un lien de confirmation a été envoyé !');
     }
     setLoading(false);
+  }
+
+  async function handleResendConfirmation() {
+    const targetEmail = pendingConfirmationEmail || email.trim();
+    if (!targetEmail) {
+      Alert.alert('Email requis', 'Renseigne ton adresse email pour renvoyer le lien.');
+      return;
+    }
+    setResendLoading(true);
+    setResendMessage(null);
+    const { error } = await supabase.auth.resend({
+      type: 'signup',
+      email: targetEmail,
+    });
+    if (error) {
+      Alert.alert('Erreur', error.message);
+    } else {
+      setResendMessage(`Email de confirmation renvoyé à ${targetEmail}.`);
+      Alert.alert('Email renvoyé', 'Vérifie ta boîte de réception (et tes spams).');
+    }
+    setResendLoading(false);
   }
 
   return (
@@ -133,6 +160,28 @@ export default function SignupScreen() {
                   {loading ? 'INSCRIPTION...' : "S'INSCRIRE"}
                 </Text>
               </TouchableOpacity>
+
+              {pendingConfirmationEmail && (
+                <View style={styles.confirmationBox} testID="signup-confirmation-box">
+                  <Text style={styles.confirmationText}>
+                    Un email de confirmation a été envoyé à {pendingConfirmationEmail}. Pense à vérifier tes spams.
+                  </Text>
+                  {resendMessage && (
+                    <Text style={styles.resendSuccessText}>{resendMessage}</Text>
+                  )}
+                  <TouchableOpacity
+                    style={[styles.resendButton, resendLoading && styles.buttonDisabled]}
+                    onPress={handleResendConfirmation}
+                    disabled={resendLoading}
+                    testID="signup-resend-confirmation"
+                  >
+                    <Mail color="#1D8271" size={16} />
+                    <Text style={styles.resendButtonText}>
+                      {resendLoading ? 'ENVOI EN COURS...' : "Renvoyer l'email de confirmation"}
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              )}
             </View>
 
             <View style={styles.footer}>
@@ -249,6 +298,43 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     fontSize: 16,
     color: '#3A6F1E',
+  },
+  confirmationBox: {
+    backgroundColor: '#F0FDF4',
+    borderWidth: 1.5,
+    borderColor: '#86EFAC',
+    borderRadius: 14,
+    padding: 14,
+    gap: 10,
+  },
+  confirmationText: {
+    fontSize: 13,
+    lineHeight: 18,
+    color: '#166534',
+    fontWeight: '500',
+  },
+  resendSuccessText: {
+    fontSize: 13,
+    lineHeight: 18,
+    color: '#1D8271',
+    fontWeight: '700',
+  },
+  resendButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 10,
+    paddingHorizontal: 14,
+    borderRadius: 12,
+    borderWidth: 1.5,
+    borderColor: '#1D8271',
+    backgroundColor: '#FFFFFF',
+  },
+  resendButtonText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#1D8271',
   },
   footer: {
     flexDirection: 'row',
