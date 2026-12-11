@@ -5,16 +5,19 @@ import docImg from "../assets/doc.svg";
 import houseImg from "../assets/house.svg";
 import heartImg from "../assets/heart.svg";
 import Reveal from "../components/Reveal.jsx";
-import { PhoneStoreIcon, PlayStoreIcon } from "../components/icons.jsx";
+import { ArrowIcon } from "../components/icons.jsx";
 import { Cloud, FloatingObject, Rays, Sparkle } from "../components/Floating.jsx";
+
+// L'app est disponible en version web (pas encore sur les stores).
+const APP_URL = "https://cezame-frontend.vercel.app/";
 
 const StoreButton = ({ icon, top, name, href = "#" }) => (
   <a href={href} className="store">
-    {icon}
     <span>
       <small>{top}</small>
       <b>{name}</b>
     </span>
+    {icon}
   </a>
 );
 
@@ -36,8 +39,12 @@ export default function FinalCta() {
           Ta première leçon prend 5 minutes. Rico t’attend derrière la porte.
         </p>
         <div className="final__stores">
-          <StoreButton icon={<PhoneStoreIcon />} top="Télécharger sur" name="App Store" />
-          <StoreButton icon={<PlayStoreIcon />} top="Disponible sur" name="Google Play" />
+          <StoreButton
+            href={APP_URL}
+            top="Gratuit, sur ton navigateur"
+            name="Ouvrir Cezame"
+            icon={<ArrowIcon size={20} color="#FFFFFF" />}
+          />
         </div>
       </div>
 
