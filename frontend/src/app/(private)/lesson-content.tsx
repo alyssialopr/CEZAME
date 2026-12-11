@@ -171,6 +171,11 @@ const styles = StyleSheet.create({
     gap: 14,
     paddingVertical: 16,
   },
+  headerIconButton: {
+    padding: 4,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   progressTrack: {
     flex: 1,
     height: 12,
