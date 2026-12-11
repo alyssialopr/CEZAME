@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Animated,
   LayoutRectangle,
   PanResponder,
   Platform,
@@ -77,6 +78,10 @@ export function OrderExercise({
   );
   const [selectedToSwapIndex, setSelectedToSwapIndex] = useState<number | null>(null);
   const [draggedIndex, setDraggedIndex] = useState<number | null>(null);
+  const [hoverIndex, setHoverIndex] = useState<number | null>(null);
+
+  const dragY = useRef(new Animated.Value(0)).current;
+  const hoverIndexRef = useRef<number | null>(null);
 
   const onOrderChangeRef = useRef(onOrderChange);
   onOrderChangeRef.current = onOrderChange;
@@ -100,9 +105,12 @@ export function OrderExercise({
     setCurrentOrder(shuffled);
     setSelectedToSwapIndex(null);
     setDraggedIndex(null);
+    setHoverIndex(null);
+    hoverIndexRef.current = null;
+    dragY.setValue(0);
     const isCorrect = shuffled.every((it, idx) => it.id === effectiveItems[idx]?.id);
     onOrderChangeRef.current(isCorrect);
-  }, [itemsKey]);
+  }, [itemsKey, dragY]);
 
   const updateOrder = (newOrder: OrderItem[]) => {
     currentOrderRef.current = newOrder;
@@ -111,7 +119,7 @@ export function OrderExercise({
     onOrderChangeRef.current(isCorrect);
   };
 
-  // Gestion tactile / mobile (iOS, Android, Safari iOS, Firefox Mobile) sur la poignée
+  // Gestion tactile / souris fluide sans réordonnancement pendant le geste (zéro clignotement)
   const panResponders = useMemo(
     () =>
       Array.from({ length: Math.max(effectiveItems.length, 10) }, (_, handleIndex) =>
@@ -122,15 +130,20 @@ export function OrderExercise({
           onPanResponderGrant: () => {
             if (disabledRef.current || isRevealedRef.current) return;
             dragSourceIndexRef.current = handleIndex;
+            hoverIndexRef.current = handleIndex;
             const layout = rowLayoutsRef.current[handleIndex];
             dragStartYRef.current = layout?.y ?? handleIndex * 64;
             dragStartHeightRef.current = layout?.height ?? 60;
+            dragY.setValue(0);
             setDraggedIndex(handleIndex);
+            setHoverIndex(handleIndex);
             setSelectedToSwapIndex(null);
           },
           onPanResponderMove: (_evt, gestureState) => {
             const sourceIndex = dragSourceIndexRef.current;
             if (sourceIndex === null || disabledRef.current || isRevealedRef.current) return;
+
+            dragY.setValue(gestureState.dy);
 
             const draggedCenterY =
               dragStartYRef.current + dragStartHeightRef.current / 2 + gestureState.dy;
@@ -156,26 +169,41 @@ export function OrderExercise({
               }
             }
 
-            if (targetIndex !== sourceIndex) {
-              const newOrder = [...currentOrderRef.current];
-              const [moved] = newOrder.splice(sourceIndex, 1);
-              newOrder.splice(targetIndex, 0, moved);
-              dragSourceIndexRef.current = targetIndex;
-              setDraggedIndex(targetIndex);
-              updateOrder(newOrder);
+            if (targetIndex !== hoverIndexRef.current) {
+              hoverIndexRef.current = targetIndex;
+              setHoverIndex(targetIndex);
             }
           },
           onPanResponderRelease: () => {
+            const sourceIndex = dragSourceIndexRef.current;
+            const targetIndex = hoverIndexRef.current;
+            dragY.setValue(0);
             dragSourceIndexRef.current = null;
+            hoverIndexRef.current = null;
             setDraggedIndex(null);
+            setHoverIndex(null);
+
+            if (
+              sourceIndex !== null &&
+              targetIndex !== null &&
+              sourceIndex !== targetIndex
+            ) {
+              const newOrder = [...currentOrderRef.current];
+              const [moved] = newOrder.splice(sourceIndex, 1);
+              newOrder.splice(targetIndex, 0, moved);
+              updateOrder(newOrder);
+            }
           },
           onPanResponderTerminate: () => {
+            dragY.setValue(0);
             dragSourceIndexRef.current = null;
+            hoverIndexRef.current = null;
             setDraggedIndex(null);
+            setHoverIndex(null);
           },
         })
       ),
-    [effectiveItems.length]
+    [effectiveItems.length, dragY]
   );
 
   // Déplacer un élément vers le haut
@@ -218,35 +246,6 @@ export function OrderExercise({
     }
   };
 
-  // Support Web Drag & Drop
-  const handleWebDragStart = (e: any, index: number) => {
-    if (Platform.OS === 'web' && e?.dataTransfer) {
-      e.dataTransfer.setData('text/plain', String(index));
-      setDraggedIndex(index);
-    }
-  };
-
-  const handleWebDrop = (e: any, targetIndex: number) => {
-    if (Platform.OS === 'web' && e?.dataTransfer) {
-      e.preventDefault();
-      const sourceIndexStr = e.dataTransfer.getData('text/plain');
-      const sourceIndex = parseInt(sourceIndexStr, 10);
-      if (!isNaN(sourceIndex) && sourceIndex !== targetIndex) {
-        const newOrder = [...currentOrder];
-        const [moved] = newOrder.splice(sourceIndex, 1);
-        newOrder.splice(targetIndex, 0, moved);
-        updateOrder(newOrder);
-      }
-      setDraggedIndex(null);
-    }
-  };
-
-  const handleWebDragOver = (e: any) => {
-    if (Platform.OS === 'web') {
-      e.preventDefault();
-    }
-  };
-
   return (
     <View style={styles.container}>
       {/* Guide chronologique du haut */}
@@ -279,26 +278,25 @@ export function OrderExercise({
             const isAtWrongPosition = isRevealed && !isAtCorrectPosition;
             const isSelectedToSwap = selectedToSwapIndex === index;
             const isBeingDragged = draggedIndex === index;
+            const isDropTarget =
+              hoverIndex === index && draggedIndex !== null && draggedIndex !== index;
 
             return (
-              <View
+              <Animated.View
                 key={item.id || index}
                 onLayout={(e) => {
                   rowLayoutsRef.current[index] = e.nativeEvent.layout;
                 }}
-                {...(Platform.OS === 'web'
-                  ? ({
-                      draggable: !disabled && !isRevealed,
-                      onDragStart: (e: any) => handleWebDragStart(e, index),
-                      onDragOver: handleWebDragOver,
-                      onDrop: (e: any) => handleWebDrop(e, index),
-                      onDragEnd: () => setDraggedIndex(null),
-                    } as any)
-                  : {})}
                 style={[
                   styles.itemRow,
                   isSelectedToSwap && styles.itemSelectedToSwap,
+                  isDropTarget && styles.itemDropTarget,
                   isBeingDragged && styles.itemDragged,
+                  isBeingDragged && {
+                    transform: [{ translateY: dragY }],
+                    zIndex: 999,
+                    elevation: 8,
+                  },
                   isAtCorrectPosition && styles.itemCorrect,
                   isAtWrongPosition && styles.itemWrong,
                 ]}>
@@ -392,7 +390,7 @@ export function OrderExercise({
                     )}
                   </View>
                 )}
-              </View>
+              </Animated.View>
             );
           })}
         </View>
@@ -498,8 +496,16 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.1,
   },
   itemDragged: {
-    opacity: 0.6,
+    opacity: 0.92,
     borderColor: '#6366F1',
+    backgroundColor: '#EEF2FF',
+    shadowOpacity: 0.18,
+    shadowRadius: 10,
+  },
+  itemDropTarget: {
+    borderColor: '#6366F1',
+    borderStyle: 'dashed',
+    backgroundColor: '#F8FAFC',
   },
   itemCorrect: {
     borderColor: '#86EFAC',
