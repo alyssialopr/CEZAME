@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import {
+  Alert,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
@@ -22,15 +23,20 @@ export default function SignupScreen() {
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [feedback, setFeedback] = useState<{ kind: 'error' | 'info'; message: string } | null>(null);
+  const [pendingConfirmationEmail, setPendingConfirmationEmail] = useState<string | null>(null);
+  const [resendLoading, setResendLoading] = useState(false);
+  const [resendMessage, setResendMessage] = useState<string | null>(null);
 
   async function signUpWithEmail() {
     setLoading(true);
     setFeedback(null);
+    setResendMessage(null);
+    const trimmedEmail = email.trim();
     const {
       data: { session },
       error,
     } = await supabase.auth.signUp({
-      email: email,
+      email: trimmedEmail,
       password: password,
       options: {
         data: {
@@ -43,9 +49,31 @@ export default function SignupScreen() {
     if (error) {
       setFeedback({ kind: 'error', message: error.message });
     } else if (!session) {
+      setPendingConfirmationEmail(trimmedEmail);
       setFeedback({ kind: 'info', message: 'Vérifie tes emails : un lien de confirmation a été envoyé !' });
     }
     setLoading(false);
+  }
+
+  async function handleResendConfirmation() {
+    const targetEmail = pendingConfirmationEmail || email.trim();
+    if (!targetEmail) {
+      Alert.alert('Email requis', 'Renseigne ton adresse email pour renvoyer le lien.');
+      return;
+    }
+    setResendLoading(true);
+    setResendMessage(null);
+    const { error } = await supabase.auth.resend({
+      type: 'signup',
+      email: targetEmail,
+    });
+    if (error) {
+      Alert.alert('Erreur', error.message);
+    } else {
+      setResendMessage(`Email de confirmation renvoyé à ${targetEmail}.`);
+      Alert.alert('Email renvoyé', 'Vérifie ta boîte de réception (et tes spams).');
+    }
+    setResendLoading(false);
   }
 
   return (
@@ -74,88 +102,110 @@ export default function SignupScreen() {
             style={styles.logo}
             contentFit="contain"
           />
-          <Text style={styles.title}>Rejoins-nous !</Text>
-          <Text style={styles.subtitle}>Crée ton compte CEZAME</Text>
-        </View>
+              <Text style={styles.title}>Rejoins-nous !</Text>
+              <Text style={styles.subtitle}>Crée ton compte CEZAME</Text>
+            </View>
 
-          <Link href="/login" asChild>
-          <TouchableOpacity style={styles.testerBanner}>
-            <FlaskConical size={16} color="#1D8271" />
-            <Text style={styles.testerBannerText}>
-              Testeur ? <Text style={{ textDecorationLine: 'underline', fontWeight: '800' }}>Rejoins avec ton prénom ici</Text>
-            </Text>
-          </TouchableOpacity>
-        </Link>
-
-        <View style={styles.form}>
-          <View style={styles.inputContainer}>
-            <UserIcon color="#60646C" size={20} />
-            <TextInput
-              style={styles.input}
-              placeholder="Pseudo"
-              placeholderTextColor="#60646C"
-              value={username}
-              onChangeText={setUsername}
-              autoCapitalize="words"
-            />
-          </View>
-
-          <View style={styles.inputContainer}>
-            <Mail color="#60646C" size={20} />
-            <TextInput
-              style={styles.input}
-              placeholder="Email"
-              placeholderTextColor="#60646C"
-              value={email}
-              onChangeText={setEmail}
-              autoCapitalize="none"
-              keyboardType="email-address"
-            />
-          </View>
-
-          <View style={styles.inputContainer}>
-            <Lock color="#60646C" size={20} />
-            <TextInput
-              style={styles.input}
-              placeholder="Mot de passe"
-              placeholderTextColor="#60646C"
-              value={password}
-              onChangeText={setPassword}
-              secureTextEntry
-            />
-          </View>
-
-          {feedback && (
-            <Text
-              testID="signup-feedback"
-              accessibilityRole="alert"
-              style={[styles.feedback, feedback.kind === 'error' ? styles.feedbackError : styles.feedbackInfo]}
-            >
-              {feedback.message}
-            </Text>
-          )}
-
-          <TouchableOpacity
-            style={[styles.button, loading && styles.buttonDisabled]}
-            onPress={signUpWithEmail}
-            disabled={loading}
-          >
-            <UserPlus color="#3A6F1E" size={20} />
-            <Text style={styles.buttonText}>
-              {loading ? 'INSCRIPTION...' : "S'INSCRIRE"}
-            </Text>
-          </TouchableOpacity>
-        </View>
-
-        <View style={styles.footer}>
-          <Text style={styles.footerText}>Déjà un compte ?</Text>
             <Link href="/login" asChild>
-            <TouchableOpacity>
-              <Text style={styles.footerLink}>Se connecter</Text>
-            </TouchableOpacity>
-          </Link>
-        </View>
-      </View>
+              <TouchableOpacity style={styles.testerBanner}>
+                <FlaskConical size={16} color="#1D8271" />
+                <Text style={styles.testerBannerText}>
+                  Testeur ? <Text style={{ textDecorationLine: 'underline', fontWeight: '800' }}>Rejoins avec ton prénom ici</Text>
+                </Text>
+              </TouchableOpacity>
+            </Link>
+
+            <View style={styles.form}>
+              <View style={styles.inputContainer}>
+                <UserIcon color="#60646C" size={20} />
+                <TextInput
+                  style={styles.input}
+                  placeholder="Pseudo"
+                  placeholderTextColor="#60646C"
+                  value={username}
+                  onChangeText={setUsername}
+                  autoCapitalize="words"
+                />
+              </View>
+
+              <View style={styles.inputContainer}>
+                <Mail color="#60646C" size={20} />
+                <TextInput
+                  style={styles.input}
+                  placeholder="Email"
+                  placeholderTextColor="#60646C"
+                  value={email}
+                  onChangeText={setEmail}
+                  autoCapitalize="none"
+                  keyboardType="email-address"
+                />
+              </View>
+
+              <View style={styles.inputContainer}>
+                <Lock color="#60646C" size={20} />
+                <TextInput
+                  style={styles.input}
+                  placeholder="Mot de passe"
+                  placeholderTextColor="#60646C"
+                  value={password}
+                  onChangeText={setPassword}
+                  secureTextEntry
+                />
+              </View>
+
+              {feedback && (
+                <Text
+                  testID="signup-feedback"
+                  accessibilityRole="alert"
+                  style={[styles.feedback, feedback.kind === 'error' ? styles.feedbackError : styles.feedbackInfo]}
+                >
+                  {feedback.message}
+                </Text>
+              )}
+
+              <TouchableOpacity
+                style={[styles.button, loading && styles.buttonDisabled]}
+                onPress={signUpWithEmail}
+                disabled={loading}
+              >
+                <UserPlus color="#3A6F1E" size={20} />
+                <Text style={styles.buttonText}>
+                  {loading ? 'INSCRIPTION...' : "S'INSCRIRE"}
+                </Text>
+              </TouchableOpacity>
+
+              {pendingConfirmationEmail && (
+                <View style={styles.confirmationBox} testID="signup-confirmation-box">
+                  <Text style={styles.confirmationText}>
+                    Un email de confirmation a été envoyé à {pendingConfirmationEmail}. Pense à vérifier tes spams.
+                  </Text>
+                  {resendMessage && (
+                    <Text style={styles.resendSuccessText}>{resendMessage}</Text>
+                  )}
+                  <TouchableOpacity
+                    style={[styles.resendButton, resendLoading && styles.buttonDisabled]}
+                    onPress={handleResendConfirmation}
+                    disabled={resendLoading}
+                    testID="signup-resend-confirmation"
+                  >
+                    <Mail color="#1D8271" size={16} />
+                    <Text style={styles.resendButtonText}>
+                      {resendLoading ? 'ENVOI EN COURS...' : "Renvoyer l'email de confirmation"}
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              )}
+            </View>
+
+            <View style={styles.footer}>
+              <Text style={styles.footerText}>Déjà un compte ?</Text>
+              <Link href="/login" asChild>
+                <TouchableOpacity>
+                  <Text style={styles.footerLink}>Se connecter</Text>
+                </TouchableOpacity>
+              </Link>
+            </View>
+          </View>
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -182,11 +232,10 @@ const styles = StyleSheet.create({
   scrollContent: {
     flexGrow: 1,
     paddingVertical: 24,
+    justifyContent: 'center',
   },
   content: {
-    flex: 1,
     paddingHorizontal: 24,
-    justifyContent: 'center',
     maxWidth: 480,
     width: '100%',
     alignSelf: 'center',
@@ -274,6 +323,43 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     fontSize: 16,
     color: '#3A6F1E',
+  },
+  confirmationBox: {
+    backgroundColor: '#F0FDF4',
+    borderWidth: 1.5,
+    borderColor: '#86EFAC',
+    borderRadius: 14,
+    padding: 14,
+    gap: 10,
+  },
+  confirmationText: {
+    fontSize: 13,
+    lineHeight: 18,
+    color: '#166534',
+    fontWeight: '500',
+  },
+  resendSuccessText: {
+    fontSize: 13,
+    lineHeight: 18,
+    color: '#1D8271',
+    fontWeight: '700',
+  },
+  resendButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 10,
+    paddingHorizontal: 14,
+    borderRadius: 12,
+    borderWidth: 1.5,
+    borderColor: '#1D8271',
+    backgroundColor: '#FFFFFF',
+  },
+  resendButtonText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#1D8271',
   },
   footer: {
     flexDirection: 'row',

@@ -202,7 +202,7 @@ export default function OnboardingScreen() {
                       onPress={() => handleSetAnswer(q.key, true)}
                       activeOpacity={0.7}
                     >
-                      <Check size={14} color={isChecked ? '#15803D' : '#64748B'} strokeWidth={2.5} />
+                      <Check size={16} color={isChecked ? '#15803D' : '#64748B'} strokeWidth={2.5} />
                       <Text style={[styles.choiceBtnText, isChecked && styles.choiceBtnTextYesActive]}>
                         Oui
                       </Text>
@@ -214,7 +214,7 @@ export default function OnboardingScreen() {
                       onPress={() => handleSetAnswer(q.key, false)}
                       activeOpacity={0.7}
                     >
-                      <XIcon size={14} color={!isChecked ? '#475569' : '#94A3B8'} strokeWidth={2.5} />
+                      <XIcon size={16} color={!isChecked ? '#475569' : '#94A3B8'} strokeWidth={2.5} />
                       <Text style={[styles.choiceBtnText, !isChecked && styles.choiceBtnTextNoActive]}>
                         Non
                       </Text>
@@ -407,14 +407,17 @@ const styles = StyleSheet.create({
   choiceGroup: {
     flexDirection: 'row',
     gap: 10,
-    alignSelf: 'flex-end',
+    width: '100%',
   },
   choiceBtn: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    paddingVertical: 7,
-    paddingHorizontal: 16,
+    justifyContent: 'center',
+    gap: 8,
+    minHeight: 44,
+    paddingVertical: 11,
+    paddingHorizontal: 18,
     borderRadius: 12,
     borderWidth: 1.5,
     borderColor: '#E2E8F0',
@@ -429,7 +432,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#E2E8F0',
   },
   choiceBtnText: {
-    fontSize: 13,
+    fontSize: 15,
     fontWeight: '600',
     color: '#64748B',
   },

@@ -44,7 +44,7 @@ export const STEPS = [
     title: '📄 Administration',
     description: 'Les papiers officiels et impôts.',
     questions: [
-      { key: 'must_declare', label: 'Sais-tu si tu dois déclarer tes impôts seul(e) ?' },
+      { key: 'must_declare', label: 'Sais-tu si tu dois faire ta propre déclaration d’impôts (ou rester rattaché·e à tes parents) ?' },
       { key: 'impots_account_created', label: 'As-tu un compte impots.gouv.fr actif ?' },
       { key: 'income_collected', label: 'As-tu récupéré l\'ensemble de tes fiches de paie pour l\'année ?' },
     ]
