@@ -5,6 +5,7 @@ export type TutorialStepId =
   | 'category-card'
   | 'lesson-node'
   | 'lesson-intro'
+  | 'lesson-prompt'
   | 'lesson-question'
   | 'home-logo'
   | 'tab-bar';
@@ -69,10 +70,19 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
     ctaLabel: 'Suivant',
   },
   {
+    id: 'lesson-prompt',
+    screen: 'lesson',
+    text: 'Lis bien la question posée ici avant de choisir ta réponse.',
+    placement: 'below',
+    cutoutPadding: 8,
+    cutoutRadius: 16,
+    ctaLabel: 'Suivant',
+  },
+  {
     id: 'lesson-question',
     screen: 'lesson',
     text: 'Choisis la bonne réponse : tape une proposition pour répondre.',
-    placement: 'below',
+    placement: 'above',
     cutoutPadding: 8,
     cutoutRadius: 16,
     ctaLabel: 'Suivant',

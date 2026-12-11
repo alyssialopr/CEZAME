@@ -78,8 +78,10 @@ export default function LessonScreen() {
   const insets = useSafeAreaInsets();
 
   const { pressTarget } = useTutorial();
+  const promptRef = useRef<ViewInstance>(null);
   const optionsRef = useRef<ViewInstance>(null);
-  useTutorialTarget("lesson-question", optionsRef);
+  useTutorialTarget("lesson-prompt", promptRef, questionIndex === 0);
+  useTutorialTarget("lesson-question", optionsRef, questionIndex === 0);
 
   const effectiveLessonId = lessonId || `${categoryId}_1`;
   const { data: dbLesson } = useLessonDetails(effectiveLessonId, categoryId);
@@ -330,6 +332,7 @@ export default function LessonScreen() {
 
   async function handleContinue() {
     if (!isQuestionAnswered) return;
+    pressTarget("lesson-prompt");
     pressTarget("lesson-question");
 
     // Si les coeurs sont épuisés, bloquer la progression et afficher le modal de Game Over
@@ -444,7 +447,7 @@ export default function LessonScreen() {
           </TouchableOpacity>
         </View>
 
-        <View style={styles.speechWrapper}>
+        <View ref={promptRef} style={styles.speechWrapper}>
           <Image source={category.mascot} style={styles.mascot} contentFit="contain" />
           <View style={styles.bubble}>
             <Text style={styles.bubbleText}>{question.prompt}</Text>

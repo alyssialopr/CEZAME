@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Animated,
   LayoutRectangle,
   PanResponder,
   Platform,
@@ -77,6 +78,10 @@ export function OrderExercise({
   );
   const [selectedToSwapIndex, setSelectedToSwapIndex] = useState<number | null>(null);
   const [draggedIndex, setDraggedIndex] = useState<number | null>(null);
+  const [hoverIndex, setHoverIndex] = useState<number | null>(null);
+
+  const dragY = useRef(new Animated.Value(0)).current;
+  const hoverIndexRef = useRef<number | null>(null);
 
   const onOrderChangeRef = useRef(onOrderChange);
   onOrderChangeRef.current = onOrderChange;
@@ -90,9 +95,20 @@ export function OrderExercise({
   isRevealedRef.current = isRevealed;
 
   const rowLayoutsRef = useRef<Record<number, LayoutRectangle>>({});
+  const rowRefs = useRef<Record<number, any>>({});
+  const isAnimatingSwapRef = useRef(false);
+  const dragRowCentersRef = useRef<number[]>([]);
+  const dragRowHeightsRef = useRef<number[]>([]);
   const dragSourceIndexRef = useRef<number | null>(null);
-  const dragStartYRef = useRef<number>(0);
-  const dragStartHeightRef = useRef<number>(60);
+  const dragStartCenterYRef = useRef<number>(0);
+  const rowAnimsById = useMemo(() => {
+    const map: Record<string, Animated.Value> = {};
+    effectiveItems.forEach((it) => {
+      map[it.id] = new Animated.Value(0);
+    });
+    return map;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [itemsKey]);
 
   // Réinitialiser / mélanger quand la question change
   useEffect(() => {
@@ -100,9 +116,14 @@ export function OrderExercise({
     setCurrentOrder(shuffled);
     setSelectedToSwapIndex(null);
     setDraggedIndex(null);
+    setHoverIndex(null);
+    hoverIndexRef.current = null;
+    dragY.setValue(0);
+    isAnimatingSwapRef.current = false;
+    Object.values(rowAnimsById).forEach((anim) => anim.setValue(0));
     const isCorrect = shuffled.every((it, idx) => it.id === effectiveItems[idx]?.id);
     onOrderChangeRef.current(isCorrect);
-  }, [itemsKey]);
+  }, [itemsKey, dragY, rowAnimsById]);
 
   const updateOrder = (newOrder: OrderItem[]) => {
     currentOrderRef.current = newOrder;
@@ -111,7 +132,68 @@ export function OrderExercise({
     onOrderChangeRef.current(isCorrect);
   };
 
-  // Gestion tactile / mobile (iOS, Android, Safari iOS, Firefox Mobile) sur la poignée
+  const animateSwapAndCommit = (idxA: number, idxB: number, newOrder: OrderItem[]) => {
+    const itemA = currentOrder[idxA];
+    const itemB = currentOrder[idxB];
+    const animA = itemA ? rowAnimsById[itemA.id] : undefined;
+    const animB = itemB ? rowAnimsById[itemB.id] : undefined;
+
+    const layoutA = rowLayoutsRef.current[idxA];
+    const layoutB = rowLayoutsRef.current[idxB];
+    const deltaY =
+      layoutA && layoutB
+        ? layoutB.y - layoutA.y
+        : (idxB - idxA) * ((layoutA?.height || 60) + 12);
+
+    updateOrder(newOrder);
+
+    if (!animA || !animB || Math.abs(deltaY) < 1) {
+      return;
+    }
+
+    animA.setValue(-deltaY);
+    animB.setValue(deltaY);
+    Animated.parallel([
+      Animated.timing(animA, {
+        toValue: 0,
+        duration: 140,
+        useNativeDriver: true,
+      }),
+      Animated.timing(animB, {
+        toValue: 0,
+        duration: 140,
+        useNativeDriver: true,
+      }),
+    ]).start();
+  };
+
+  const animateRowShifts = (sourceIndex: number | null, targetIndex: number | null) => {
+    const orderLen = currentOrderRef.current.length;
+    const draggedHeight =
+      sourceIndex !== null ? dragRowHeightsRef.current[sourceIndex] || 60 : 60;
+    const step = draggedHeight + 12; // 12 = styles.list.gap
+
+    for (let i = 0; i < orderLen; i++) {
+      const itemId = currentOrderRef.current[i]?.id;
+      const anim = itemId ? rowAnimsById[itemId] : undefined;
+      if (i === sourceIndex || !anim) continue;
+      let toValue = 0;
+      if (sourceIndex !== null && targetIndex !== null) {
+        if (sourceIndex < targetIndex && i > sourceIndex && i <= targetIndex) {
+          toValue = -step;
+        } else if (sourceIndex > targetIndex && i >= targetIndex && i < sourceIndex) {
+          toValue = step;
+        }
+      }
+      Animated.timing(anim, {
+        toValue,
+        duration: 140,
+        useNativeDriver: true,
+      }).start();
+    }
+  };
+
+  // Gestion tactile / souris fluide sans réordonnancement pendant le geste (zéro clignotement)
   const panResponders = useMemo(
     () =>
       Array.from({ length: Math.max(effectiveItems.length, 10) }, (_, handleIndex) =>
@@ -122,128 +204,150 @@ export function OrderExercise({
           onPanResponderGrant: () => {
             if (disabledRef.current || isRevealedRef.current) return;
             dragSourceIndexRef.current = handleIndex;
-            const layout = rowLayoutsRef.current[handleIndex];
-            dragStartYRef.current = layout?.y ?? handleIndex * 64;
-            dragStartHeightRef.current = layout?.height ?? 60;
+            hoverIndexRef.current = handleIndex;
+
+            const orderLen = currentOrderRef.current.length;
+            const fallbackCenters = Array.from({ length: orderLen }, (_, i) => {
+              const l = rowLayoutsRef.current[i];
+              return l ? l.y + l.height / 2 : i * 72 + 30;
+            });
+            const fallbackHeights = Array.from({ length: orderLen }, (_, i) => {
+              return rowLayoutsRef.current[i]?.height ?? 60;
+            });
+            dragRowCentersRef.current = fallbackCenters;
+            dragRowHeightsRef.current = fallbackHeights;
+            dragStartCenterYRef.current = fallbackCenters[handleIndex] ?? handleIndex * 72 + 30;
+
+            // Mesure en coordonnées fenêtre au moment exact du début du drag
+            const measuredCenters = [...fallbackCenters];
+            const measuredHeights = [...fallbackHeights];
+            let measuredCount = 0;
+            for (let i = 0; i < orderLen; i++) {
+              const rawNode = rowRefs.current[i];
+              const node = rawNode?.getNode ? rawNode.getNode() : rawNode;
+              if (node && typeof node.measureInWindow === 'function') {
+                node.measureInWindow((_x: number, y: number, _w: number, h: number) => {
+                  if (h > 0) {
+                    measuredCenters[i] = y + h / 2;
+                    measuredHeights[i] = h;
+                  }
+                  measuredCount += 1;
+                  if (measuredCount === orderLen) {
+                    dragRowCentersRef.current = measuredCenters;
+                    dragRowHeightsRef.current = measuredHeights;
+                    dragStartCenterYRef.current =
+                      measuredCenters[handleIndex] ?? dragStartCenterYRef.current;
+                  }
+                });
+              }
+            }
+
+            dragY.setValue(0);
+            Object.values(rowAnimsById).forEach((anim) => anim.setValue(0));
             setDraggedIndex(handleIndex);
+            setHoverIndex(handleIndex);
             setSelectedToSwapIndex(null);
           },
           onPanResponderMove: (_evt, gestureState) => {
             const sourceIndex = dragSourceIndexRef.current;
             if (sourceIndex === null || disabledRef.current || isRevealedRef.current) return;
 
-            const draggedCenterY =
-              dragStartYRef.current + dragStartHeightRef.current / 2 + gestureState.dy;
+            dragY.setValue(gestureState.dy);
 
+            const draggedCenterY = dragStartCenterYRef.current + gestureState.dy;
+            const centers = dragRowCentersRef.current;
             const orderLen = currentOrderRef.current.length;
+
             let targetIndex = sourceIndex;
+            let minDist = Infinity;
             for (let i = 0; i < orderLen; i++) {
-              const rowLayout = rowLayoutsRef.current[i];
-              if (!rowLayout) continue;
-              const top = rowLayout.y;
-              const bottom = rowLayout.y + rowLayout.height;
-              if (draggedCenterY >= top && draggedCenterY <= bottom) {
+              const c = centers[i];
+              if (typeof c !== 'number') continue;
+              const dist = Math.abs(draggedCenterY - c);
+              if (dist < minDist) {
+                minDist = dist;
                 targetIndex = i;
-                break;
-              }
-              if (i === 0 && draggedCenterY < top) {
-                targetIndex = 0;
-                break;
-              }
-              if (i === orderLen - 1 && draggedCenterY > bottom) {
-                targetIndex = orderLen - 1;
-                break;
               }
             }
 
-            if (targetIndex !== sourceIndex) {
-              const newOrder = [...currentOrderRef.current];
-              const [moved] = newOrder.splice(sourceIndex, 1);
-              newOrder.splice(targetIndex, 0, moved);
-              dragSourceIndexRef.current = targetIndex;
-              setDraggedIndex(targetIndex);
-              updateOrder(newOrder);
+            if (targetIndex !== hoverIndexRef.current) {
+              hoverIndexRef.current = targetIndex;
+              setHoverIndex(targetIndex);
+              animateRowShifts(sourceIndex, targetIndex);
             }
           },
           onPanResponderRelease: () => {
+            const sourceIndex = dragSourceIndexRef.current;
+            const targetIndex = hoverIndexRef.current;
+            dragY.setValue(0);
+            Object.values(rowAnimsById).forEach((anim) => anim.setValue(0));
             dragSourceIndexRef.current = null;
+            hoverIndexRef.current = null;
             setDraggedIndex(null);
+            setHoverIndex(null);
+
+            if (
+              sourceIndex !== null &&
+              targetIndex !== null &&
+              sourceIndex !== targetIndex
+            ) {
+              const newOrder = [...currentOrderRef.current];
+              const [moved] = newOrder.splice(sourceIndex, 1);
+              newOrder.splice(targetIndex, 0, moved);
+              updateOrder(newOrder);
+            }
           },
           onPanResponderTerminate: () => {
+            dragY.setValue(0);
+            Object.values(rowAnimsById).forEach((anim) => anim.setValue(0));
             dragSourceIndexRef.current = null;
+            hoverIndexRef.current = null;
             setDraggedIndex(null);
+            setHoverIndex(null);
           },
         })
       ),
-    [effectiveItems.length]
+    [effectiveItems.length, dragY, rowAnimsById]
   );
 
   // Déplacer un élément vers le haut
   const moveUp = (index: number) => {
-    if (index === 0 || disabled || isRevealed) return;
+    if (index === 0 || disabled || isRevealed || isAnimatingSwapRef.current) return;
     const newOrder = [...currentOrder];
     const temp = newOrder[index];
     newOrder[index] = newOrder[index - 1];
     newOrder[index - 1] = temp;
-    updateOrder(newOrder);
     setSelectedToSwapIndex(null);
+    animateSwapAndCommit(index, index - 1, newOrder);
   };
 
   // Déplacer un élément vers le bas
   const moveDown = (index: number) => {
-    if (index === currentOrder.length - 1 || disabled || isRevealed) return;
+    if (index === currentOrder.length - 1 || disabled || isRevealed || isAnimatingSwapRef.current) return;
     const newOrder = [...currentOrder];
     const temp = newOrder[index];
     newOrder[index] = newOrder[index + 1];
     newOrder[index + 1] = temp;
-    updateOrder(newOrder);
     setSelectedToSwapIndex(null);
+    animateSwapAndCommit(index, index + 1, newOrder);
   };
 
   // Échange rapide au clic (Tap-to-Swap)
   const handleItemPress = (index: number) => {
-    if (disabled || isRevealed) return;
+    if (disabled || isRevealed || isAnimatingSwapRef.current) return;
 
     if (selectedToSwapIndex === null) {
       setSelectedToSwapIndex(index);
     } else if (selectedToSwapIndex === index) {
       setSelectedToSwapIndex(null);
     } else {
+      const idxA = selectedToSwapIndex;
       const newOrder = [...currentOrder];
-      const temp = newOrder[selectedToSwapIndex];
-      newOrder[selectedToSwapIndex] = newOrder[index];
+      const temp = newOrder[idxA];
+      newOrder[idxA] = newOrder[index];
       newOrder[index] = temp;
-      updateOrder(newOrder);
       setSelectedToSwapIndex(null);
-    }
-  };
-
-  // Support Web Drag & Drop
-  const handleWebDragStart = (e: any, index: number) => {
-    if (Platform.OS === 'web' && e?.dataTransfer) {
-      e.dataTransfer.setData('text/plain', String(index));
-      setDraggedIndex(index);
-    }
-  };
-
-  const handleWebDrop = (e: any, targetIndex: number) => {
-    if (Platform.OS === 'web' && e?.dataTransfer) {
-      e.preventDefault();
-      const sourceIndexStr = e.dataTransfer.getData('text/plain');
-      const sourceIndex = parseInt(sourceIndexStr, 10);
-      if (!isNaN(sourceIndex) && sourceIndex !== targetIndex) {
-        const newOrder = [...currentOrder];
-        const [moved] = newOrder.splice(sourceIndex, 1);
-        newOrder.splice(targetIndex, 0, moved);
-        updateOrder(newOrder);
-      }
-      setDraggedIndex(null);
-    }
-  };
-
-  const handleWebDragOver = (e: any) => {
-    if (Platform.OS === 'web') {
-      e.preventDefault();
+      animateSwapAndCommit(idxA, index, newOrder);
     }
   };
 
@@ -279,26 +383,34 @@ export function OrderExercise({
             const isAtWrongPosition = isRevealed && !isAtCorrectPosition;
             const isSelectedToSwap = selectedToSwapIndex === index;
             const isBeingDragged = draggedIndex === index;
+            const isDropTarget =
+              hoverIndex === index && draggedIndex !== null && draggedIndex !== index;
 
             return (
-              <View
+              <Animated.View
                 key={item.id || index}
+                ref={(el: any) => {
+                  rowRefs.current[index] = el;
+                }}
                 onLayout={(e) => {
                   rowLayoutsRef.current[index] = e.nativeEvent.layout;
                 }}
-                {...(Platform.OS === 'web'
-                  ? ({
-                      draggable: !disabled && !isRevealed,
-                      onDragStart: (e: any) => handleWebDragStart(e, index),
-                      onDragOver: handleWebDragOver,
-                      onDrop: (e: any) => handleWebDrop(e, index),
-                      onDragEnd: () => setDraggedIndex(null),
-                    } as any)
-                  : {})}
                 style={[
                   styles.itemRow,
                   isSelectedToSwap && styles.itemSelectedToSwap,
+                  isDropTarget && styles.itemDropTarget,
                   isBeingDragged && styles.itemDragged,
+                  isBeingDragged
+                    ? {
+                        transform: [{ translateY: dragY }],
+                        zIndex: 999,
+                        elevation: 8,
+                      }
+                    : rowAnimsById[item.id]
+                    ? {
+                        transform: [{ translateY: rowAnimsById[item.id] }],
+                      }
+                    : null,
                   isAtCorrectPosition && styles.itemCorrect,
                   isAtWrongPosition && styles.itemWrong,
                 ]}>
@@ -392,7 +504,7 @@ export function OrderExercise({
                     )}
                   </View>
                 )}
-              </View>
+              </Animated.View>
             );
           })}
         </View>
@@ -498,8 +610,16 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.1,
   },
   itemDragged: {
-    opacity: 0.6,
+    opacity: 0.92,
     borderColor: '#6366F1',
+    backgroundColor: '#EEF2FF',
+    shadowOpacity: 0.18,
+    shadowRadius: 10,
+  },
+  itemDropTarget: {
+    borderColor: '#6366F1',
+    borderStyle: 'dashed',
+    backgroundColor: '#F8FAFC',
   },
   itemCorrect: {
     borderColor: '#86EFAC',
