@@ -1,7 +1,7 @@
 import { Image } from "expo-image";
 import { Redirect, useLocalSearchParams, useRouter } from "expo-router";
 import { ArrowLeft, Heart, X } from "lucide-react-native";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View, type ViewInstance } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -30,12 +30,12 @@ export default function LessonContentScreen() {
   const effectiveLessonId = lessonId || `${categoryId}_1`;
   const { data: dbLesson } = useLessonDetails(effectiveLessonId, categoryId);
   const localLesson = LESSONS[categoryId];
-  const lesson = dbLesson || (localLesson ? {
+  const lesson = useMemo(() => dbLesson || (localLesson ? {
     id: effectiveLessonId,
     title: localLesson.title,
     screens: localLesson.screens,
     questions: localLesson.questions,
-  } : null);
+  } : null), [dbLesson, effectiveLessonId, localLesson]);
 
   const category = CATEGORIES.find((item) => item.id === categoryId);
 

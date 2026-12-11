@@ -40,7 +40,7 @@ export default function FreeAndSchools() {
           </span>
           <h3 className="display">Tu accompagnes des jeunes ?</h3>
           <p>Cezame est gratuit pour eux. On t’aide à le lancer avec ton groupe.</p>
-          <Button href="#" variant="white" arrow>
+          <Button href="mailto:cezame.app@gmail.com" variant="white" arrow>
             Nous écrire
           </Button>
           <img className="card__rico" src={ricoEntreprise} alt="" />

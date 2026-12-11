@@ -22,15 +22,15 @@ export default function SignupScreen() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
-  const [feedback, setFeedback] = useState<{ kind: 'error' | 'info'; message: string } | null>(null);
   const [pendingConfirmationEmail, setPendingConfirmationEmail] = useState<string | null>(null);
   const [resendLoading, setResendLoading] = useState(false);
   const [resendMessage, setResendMessage] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<{ kind: 'error' | 'info'; message: string } | null>(null);
 
   async function signUpWithEmail() {
     setLoading(true);
-    setFeedback(null);
     setResendMessage(null);
+    setFeedback(null);
     const trimmedEmail = email.trim();
     const {
       data: { session },
@@ -50,7 +50,10 @@ export default function SignupScreen() {
       setFeedback({ kind: 'error', message: error.message });
     } else if (!session) {
       setPendingConfirmationEmail(trimmedEmail);
-      setFeedback({ kind: 'info', message: 'Vérifie tes emails : un lien de confirmation a été envoyé !' });
+      setFeedback({ kind: 'info', message: 'Un lien de confirmation a été envoyé.' });
+      Alert.alert('Vérifie tes emails', 'Un lien de confirmation a été envoyé !');
+    } else {
+      setFeedback({ kind: 'info', message: 'Compte créé avec succès.' });
     }
     setLoading(false);
   }
@@ -68,9 +71,11 @@ export default function SignupScreen() {
       email: targetEmail,
     });
     if (error) {
+      setFeedback({ kind: 'error', message: error.message });
       Alert.alert('Erreur', error.message);
     } else {
       setResendMessage(`Email de confirmation renvoyé à ${targetEmail}.`);
+      setFeedback({ kind: 'info', message: `Email de confirmation renvoyé à ${targetEmail}.` });
       Alert.alert('Email renvoyé', 'Vérifie ta boîte de réception (et tes spams).');
     }
     setResendLoading(false);
@@ -155,9 +160,11 @@ export default function SignupScreen() {
 
               {feedback && (
                 <Text
+                  style={[
+                    styles.feedback,
+                    feedback.kind === 'error' ? styles.feedbackError : styles.feedbackInfo,
+                  ]}
                   testID="signup-feedback"
-                  accessibilityRole="alert"
-                  style={[styles.feedback, feedback.kind === 'error' ? styles.feedbackError : styles.feedbackInfo]}
                 >
                   {feedback.message}
                 </Text>

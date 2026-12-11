@@ -197,7 +197,7 @@ const styles = StyleSheet.create({
     marginBottom: 20,
   },
   titleCompact: {
-    fontSize: 26,
+    fontSize: 24,
     marginBottom: 12,
   },
   streakCard: {
