@@ -1,6 +1,6 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Animated,
+  LayoutRectangle,
   PanResponder,
   Platform,
   StyleSheet,
@@ -80,6 +80,19 @@ export function OrderExercise({
 
   const onOrderChangeRef = useRef(onOrderChange);
   onOrderChangeRef.current = onOrderChange;
+  const currentOrderRef = useRef(currentOrder);
+  currentOrderRef.current = currentOrder;
+  const effectiveItemsRef = useRef(effectiveItems);
+  effectiveItemsRef.current = effectiveItems;
+  const disabledRef = useRef(disabled);
+  disabledRef.current = disabled;
+  const isRevealedRef = useRef(isRevealed);
+  isRevealedRef.current = isRevealed;
+
+  const rowLayoutsRef = useRef<Record<number, LayoutRectangle>>({});
+  const dragSourceIndexRef = useRef<number | null>(null);
+  const dragStartYRef = useRef<number>(0);
+  const dragStartHeightRef = useRef<number>(60);
 
   // Réinitialiser / mélanger quand la question change
   useEffect(() => {
@@ -92,10 +105,78 @@ export function OrderExercise({
   }, [itemsKey]);
 
   const updateOrder = (newOrder: OrderItem[]) => {
+    currentOrderRef.current = newOrder;
     setCurrentOrder(newOrder);
-    const isCorrect = newOrder.every((it, idx) => it.id === effectiveItems[idx]?.id);
-    onOrderChange(isCorrect);
+    const isCorrect = newOrder.every((it, idx) => it.id === effectiveItemsRef.current[idx]?.id);
+    onOrderChangeRef.current(isCorrect);
   };
+
+  // Gestion tactile / mobile (iOS, Android, Safari iOS, Firefox Mobile) sur la poignée
+  const panResponders = useMemo(
+    () =>
+      Array.from({ length: Math.max(effectiveItems.length, 10) }, (_, handleIndex) =>
+        PanResponder.create({
+          onStartShouldSetPanResponder: () => !disabledRef.current && !isRevealedRef.current,
+          onMoveShouldSetPanResponder: () => !disabledRef.current && !isRevealedRef.current,
+          onPanResponderTerminationRequest: () => false,
+          onPanResponderGrant: () => {
+            if (disabledRef.current || isRevealedRef.current) return;
+            dragSourceIndexRef.current = handleIndex;
+            const layout = rowLayoutsRef.current[handleIndex];
+            dragStartYRef.current = layout?.y ?? handleIndex * 64;
+            dragStartHeightRef.current = layout?.height ?? 60;
+            setDraggedIndex(handleIndex);
+            setSelectedToSwapIndex(null);
+          },
+          onPanResponderMove: (_evt, gestureState) => {
+            const sourceIndex = dragSourceIndexRef.current;
+            if (sourceIndex === null || disabledRef.current || isRevealedRef.current) return;
+
+            const draggedCenterY =
+              dragStartYRef.current + dragStartHeightRef.current / 2 + gestureState.dy;
+
+            const orderLen = currentOrderRef.current.length;
+            let targetIndex = sourceIndex;
+            for (let i = 0; i < orderLen; i++) {
+              const rowLayout = rowLayoutsRef.current[i];
+              if (!rowLayout) continue;
+              const top = rowLayout.y;
+              const bottom = rowLayout.y + rowLayout.height;
+              if (draggedCenterY >= top && draggedCenterY <= bottom) {
+                targetIndex = i;
+                break;
+              }
+              if (i === 0 && draggedCenterY < top) {
+                targetIndex = 0;
+                break;
+              }
+              if (i === orderLen - 1 && draggedCenterY > bottom) {
+                targetIndex = orderLen - 1;
+                break;
+              }
+            }
+
+            if (targetIndex !== sourceIndex) {
+              const newOrder = [...currentOrderRef.current];
+              const [moved] = newOrder.splice(sourceIndex, 1);
+              newOrder.splice(targetIndex, 0, moved);
+              dragSourceIndexRef.current = targetIndex;
+              setDraggedIndex(targetIndex);
+              updateOrder(newOrder);
+            }
+          },
+          onPanResponderRelease: () => {
+            dragSourceIndexRef.current = null;
+            setDraggedIndex(null);
+          },
+          onPanResponderTerminate: () => {
+            dragSourceIndexRef.current = null;
+            setDraggedIndex(null);
+          },
+        })
+      ),
+    [effectiveItems.length]
+  );
 
   // Déplacer un élément vers le haut
   const moveUp = (index: number) => {
@@ -202,6 +283,9 @@ export function OrderExercise({
             return (
               <View
                 key={item.id || index}
+                onLayout={(e) => {
+                  rowLayoutsRef.current[index] = e.nativeEvent.layout;
+                }}
                 {...(Platform.OS === 'web'
                   ? ({
                       draggable: !disabled && !isRevealed,
@@ -239,7 +323,13 @@ export function OrderExercise({
 
                 {/* Poignée Drag & Drop */}
                 {!isRevealed && (
-                  <View style={styles.dragHandle}>
+                  <View
+                    {...(panResponders[index]?.panHandlers || {})}
+                    style={[
+                      styles.dragHandle,
+                      Platform.OS === 'web' &&
+                        ({ touchAction: 'none', cursor: 'grab', userSelect: 'none' } as any),
+                    ]}>
                     <GripVertical size={18} color="#94A3B8" />
                   </View>
                 )}

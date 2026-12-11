@@ -1,15 +1,13 @@
 import { Image } from "expo-image";
 import { Redirect, useLocalSearchParams, useRouter } from "expo-router";
 import { Heart, HeartCrack, X, BookOpen } from "lucide-react-native";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Animated, Modal, Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View, type ViewInstance } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { CATEGORIES } from "@/constants/categories";
 import { TutorialOverlay } from "@/components/tutorial-overlay";
-import { LESSON_CONTENT_SCREENS, LESSON_STEPS } from "@/constants/lesson";
-import { LESSONS, LessonOption, QuestionType } from "@/constants/lessons";
-import { useProgress } from "@/hooks/useProgress";
+import { LESSONS, LessonOption } from "@/constants/lessons";
 import { useRewards } from "@/hooks/useRewards";
 import { useCompleteLesson, useLessonDetails } from "@/hooks/useLessons";
 import { OrderExercise } from "@/components/exercises/OrderExercise";
@@ -19,7 +17,7 @@ import { BucketExercise } from "@/components/exercises/BucketExercise";
 import { ScamExercise } from "@/components/exercises/ScamExercise";
 import { ScenarioExercise } from "@/components/exercises/ScenarioExercise";
 import { GameOverModal } from "@/components/GameOverModal";
-import { DocumentField, BucketData, BucketItem, ScamData, ScenarioData, ScenarioOption } from "@/types/lesson";
+import { DocumentField, BucketData, ScamData, ScenarioData, ScenarioOption } from "@/types/lesson";
 import {
   FALLBACK_BUCKET_DATA,
   isBucketAnswerCorrect,
@@ -29,7 +27,26 @@ import {
 import { useTutorialTarget } from "@/hooks/useTutorialTarget";
 import { useTutorial } from "@/providers/TutorialProvider";
 import { useHearts } from "@/providers/HeartsProvider";
+import { resolveQuestionType } from "@/services/lessonsService";
 import { tracker } from "@/services/trackerService";
+
+// Mélange déterministe (pur) pour les options QCM afin d'éviter que la bonne réponse soit toujours en A
+function seededShuffle<T>(array: T[], seedStr: string): T[] {
+  const arr = [...array];
+  let seed = 2166136261;
+  for (let i = 0; i < seedStr.length; i++) {
+    seed ^= seedStr.charCodeAt(i);
+    seed = Math.imul(seed, 16777619);
+  }
+  for (let i = arr.length - 1; i > 0; i--) {
+    seed ^= seed << 13;
+    seed ^= seed >>> 17;
+    seed ^= seed << 5;
+    const j = Math.abs(seed) % (i + 1);
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
 
 export default function LessonScreen() {
   const router = useRouter();
@@ -42,7 +59,7 @@ export default function LessonScreen() {
   const [selectedDocumentFieldId, setSelectedDocumentFieldId] = useState<string | null>(null);
   const [bucketAssignments, setBucketAssignments] = useState<Record<string, string>>({});
   const [isBucketSubmitted, setIsBucketSubmitted] = useState(false);
-  const [isBucketCorrect, setIsBucketCorrect] = useState(false);
+  const [, setIsBucketCorrect] = useState(false);
   const [scamUserChoice, setScamUserChoice] = useState<boolean | null>(null);
   const [selectedScenarioOptionId, setSelectedScenarioOptionId] = useState<string | null>(null);
   const [isOrderCorrect, setIsOrderCorrect] = useState(false);
@@ -52,6 +69,7 @@ export default function LessonScreen() {
   const [isGameOverModalOpen, setIsGameOverModalOpen] = useState(false);
   const [isLessonModalVisible, setIsLessonModalVisible] = useState(false);
 
+  const quizStartTimeRef = useRef<number>(0);
   const { hearts, loseHeart, refillWithGems } = useHearts();
   const heartScaleAnim = useRef(new Animated.Value(1)).current;
   const { gems } = useRewards();
@@ -69,6 +87,7 @@ export default function LessonScreen() {
   const lesson = dbLesson || (localLesson ? {
     id: effectiveLessonId,
     title: localLesson.title,
+    xp_reward: 50,
     screens: localLesson.screens,
     questions: localLesson.questions,
   } : null);
@@ -76,12 +95,8 @@ export default function LessonScreen() {
   const category = CATEGORIES.find((item) => item.id === categoryId);
 
   useEffect(() => {
-    if (effectiveLessonId) {
-      tracker.trackLessonEvent('lesson_started', effectiveLessonId, {
-        categoryId,
-      });
-    }
-  }, [effectiveLessonId, categoryId]);
+    quizStartTimeRef.current = Date.now();
+  }, []);
 
   // Réinitialiser les états dès qu'on change de question
   useEffect(() => {
@@ -97,15 +112,15 @@ export default function LessonScreen() {
     setIsMatchingComplete(false);
   }, [questionIndex]);
 
-  if (!lesson || !category) {
-    return <Redirect href="/categories" />;
-  }
+  // Dès que les cœurs tombent à 0, bloquer immédiatement la leçon
+  useEffect(() => {
+    if (hearts <= 0) {
+      setIsGameOverModalOpen(true);
+    }
+  }, [hearts]);
 
-  const questions = lesson.questions || [];
+  const questions = lesson?.questions || [];
   const question = questions[questionIndex];
-  const isLastQuestion = questions.length === 0 || questionIndex === questions.length - 1;
-  const contentScreensCount = lesson.screens?.length || 1;
-  const totalSteps = contentScreensCount + (questions.length || 4);
 
   // 1. Parsing défensif des options (supporte objet, chaîne JSON Supabase/AsyncStorage, ou tableau)
   let rawOptions = question?.options;
@@ -115,56 +130,29 @@ export default function LessonScreen() {
     } catch {}
   }
 
-  const firstElem = Array.isArray(rawOptions) ? rawOptions[0] : null;
-  const isScenarioPayload = Boolean(
-    (rawOptions && typeof rawOptions === 'object' && !Array.isArray(rawOptions) && (rawOptions.context !== undefined || (rawOptions.options && rawOptions.persona))) ||
-    (firstElem && typeof firstElem === 'object' && firstElem.context !== undefined)
-  );
-  const isScamPayload = Boolean(
-    (rawOptions && typeof rawOptions === 'object' && !Array.isArray(rawOptions) && (rawOptions.isScam !== undefined || rawOptions.sender !== undefined || rawOptions.channel !== undefined)) ||
-    (firstElem && typeof firstElem === 'object' && (firstElem.isScam !== undefined || firstElem.sender !== undefined))
-  );
-  const isBucketPayload = Boolean(
-    (rawOptions && typeof rawOptions === 'object' && !Array.isArray(rawOptions) && (rawOptions.buckets !== undefined || rawOptions.items !== undefined)) ||
-    (firstElem && typeof firstElem === 'object' && (firstElem.buckets !== undefined || firstElem.bucketId !== undefined)) ||
-    (Array.isArray(rawOptions) && rawOptions.some((it: any) => it?.bucketId !== undefined))
-  );
-
   const optionsArr = Array.isArray(rawOptions) ? rawOptions : [];
+  const exerciseType = resolveQuestionType(question?.type, rawOptions);
 
-  // Détection robuste du type d'exercice
-  const explicitType = question?.type as QuestionType | undefined;
-  let exerciseType: QuestionType;
+  const shuffledQcmOptions = useMemo(() => {
+    if (exerciseType !== 'qcm' || optionsArr.length <= 1) return optionsArr;
+    return seededShuffle(optionsArr, `${effectiveLessonId}:${questionIndex}:${optionsArr.length}`);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [effectiveLessonId, questionIndex, exerciseType, optionsArr.length]);
 
-  if (explicitType === 'document') {
-    exerciseType = 'document';
-  } else if (explicitType === 'matching') {
-    exerciseType = 'matching';
-  } else if (explicitType === 'order') {
-    exerciseType = 'order';
-  } else if (explicitType === 'scam' || isScamPayload) {
-    exerciseType = 'scam';
-  } else if (explicitType === 'bucket' || isBucketPayload) {
-    exerciseType = 'bucket';
-  } else if (explicitType === 'scenario' || isScenarioPayload) {
-    exerciseType = 'scenario';
-  } else if (optionsArr[0]?.label !== undefined && optionsArr[0]?.value !== undefined) {
-    exerciseType = 'document';
-  } else if (optionsArr[0]?.left !== undefined) {
-    exerciseType = 'matching';
-  } else if (
-    optionsArr[0]?.id !== undefined &&
-    optionsArr[0]?.text !== undefined &&
-    optionsArr[0]?.label === undefined &&
-    optionsArr[0]?.letter === undefined
-  ) {
-    exerciseType = 'order';
-  } else {
-    exerciseType = explicitType || 'qcm';
+  if (!lesson || !category) {
+    return <Redirect href="/categories" />;
   }
 
-  const scenarioData: ScenarioData = (Array.isArray(rawOptions) && isScenarioPayload ? rawOptions[0] : rawOptions) as ScenarioData;
-  const scamData: ScamData = (Array.isArray(rawOptions) && isScamPayload ? rawOptions[0] : rawOptions) as ScamData;
+  const isLastQuestion = questions.length === 0 || questionIndex === questions.length - 1;
+  const contentScreensCount = lesson.screens?.length || 1;
+  const totalSteps = contentScreensCount + (questions.length || 4);
+
+  const scenarioData: ScenarioData = (
+    Array.isArray(rawOptions) && exerciseType === 'scenario' ? rawOptions[0] : rawOptions
+  ) as ScenarioData;
+  const scamData: ScamData = (
+    Array.isArray(rawOptions) && exerciseType === 'scam' ? rawOptions[0] : rawOptions
+  ) as ScamData;
 
   let bucketData: BucketData = normalizeBucketData(rawOptions);
 
@@ -210,13 +198,6 @@ export default function LessonScreen() {
       }),
     ]).start();
   }
-
-  // Dès que les cœurs tombent à 0, bloquer immédiatement la leçon
-  useEffect(() => {
-    if (hearts <= 0) {
-      setIsGameOverModalOpen(true);
-    }
-  }, [hearts]);
 
   async function handleMistake() {
     triggerHeartLossFeedback();
@@ -349,6 +330,7 @@ export default function LessonScreen() {
 
   async function handleContinue() {
     if (!isQuestionAnswered) return;
+    pressTarget("lesson-question");
 
     // Si les coeurs sont épuisés, bloquer la progression et afficher le modal de Game Over
     if (hearts <= 0) {
@@ -357,11 +339,15 @@ export default function LessonScreen() {
     }
 
     if (isLastQuestion) {
+      const xpReward = typeof (lesson as any).xp_reward === 'number' ? (lesson as any).xp_reward : 50;
+      const durationSeconds = Math.max(1, Math.round((Date.now() - quizStartTimeRef.current) / 1000));
+
       tracker.trackLessonEvent('lesson_completed', effectiveLessonId, {
         categoryId,
         score: correctCount,
         totalQuestions: questions.length,
         remainingHearts: hearts,
+        durationSeconds,
       });
 
       try {
@@ -369,6 +355,7 @@ export default function LessonScreen() {
           lessonId: effectiveLessonId,
           categoryId,
           score: correctCount,
+          xpReward,
         });
       } catch (e) {
         console.error("Error updating lesson completion", e);
@@ -380,6 +367,7 @@ export default function LessonScreen() {
           correct: String(correctCount),
           total: String(questions.length),
           hearts: String(hearts),
+          xp: String(xpReward),
         },
       });
       return;
@@ -396,6 +384,7 @@ export default function LessonScreen() {
 
   function handleRestartLesson() {
     setIsGameOverModalOpen(false);
+    quizStartTimeRef.current = Date.now();
     setQuestionIndex(0);
     setCorrectCount(0);
     setSelectedLetter(null);
@@ -413,6 +402,7 @@ export default function LessonScreen() {
   function handleExit() {
     tracker.trackLessonEvent('lesson_abandoned', effectiveLessonId, {
       categoryId,
+      stage: 'quiz',
       questionIndex,
       remainingHearts: hearts,
     });
@@ -522,8 +512,8 @@ export default function LessonScreen() {
           </View>
         ) : (
           <View ref={optionsRef} style={styles.options}>
-            {optionsArr.map((option: any, index: number) => {
-              const optionLetter = option.letter || String.fromCharCode(65 + index);
+            {shuffledQcmOptions.map((option: any, index: number) => {
+              const optionLetter = String.fromCharCode(65 + index);
               const isSelected = selectedLetter === optionLetter;
               const isRevealed = selectedLetter !== null;
               const isCorrectOption = isRevealed && option.correct;

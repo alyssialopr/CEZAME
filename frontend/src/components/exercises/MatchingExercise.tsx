@@ -16,9 +16,6 @@ interface MatchingExerciseProps {
   disabled?: boolean;
 }
 
-// Couleurs discrètes pour distinguer visuellement les paires reliées
-const MATCH_COLORS = ['#10B981', '#6366F1', '#EC4899', '#F59E0B', '#06B6D4'];
-
 // Mélange un tableau
 function shuffle<T>(array: T[]): T[] {
   const arr = [...array];
@@ -140,8 +137,6 @@ export function MatchingExercise({
             const isMatched = matchedPairs.includes(pair.id);
             const isSelected = selectedLeft === pair.id;
             const isError = errorPair?.leftId === pair.id;
-            const matchIndex = matchedPairs.indexOf(pair.id);
-            const pairColor = matchIndex >= 0 ? MATCH_COLORS[matchIndex % MATCH_COLORS.length] : undefined;
 
             return (
               <TouchableOpacity
@@ -155,7 +150,6 @@ export function MatchingExercise({
                   styles.cardLeft,
                   isSelected && styles.cardSelected,
                   isMatched && styles.cardMatched,
-                  isMatched && pairColor ? { borderColor: pairColor } : null,
                   isError && styles.cardError,
                 ]}>
                 <Text
@@ -175,7 +169,6 @@ export function MatchingExercise({
                     styles.connectorDotRight,
                     isSelected && styles.connectorDotSelected,
                     isMatched && styles.connectorDotMatched,
-                    isMatched && pairColor ? { backgroundColor: pairColor, borderColor: pairColor } : null,
                     isError && styles.connectorDotError,
                   ]}
                 />
@@ -192,8 +185,6 @@ export function MatchingExercise({
             const isMatched = matchedPairs.includes(item.id);
             const isSelected = selectedRight === item.id;
             const isError = errorPair?.rightId === item.id;
-            const matchIndex = matchedPairs.indexOf(item.id);
-            const pairColor = matchIndex >= 0 ? MATCH_COLORS[matchIndex % MATCH_COLORS.length] : undefined;
 
             return (
               <TouchableOpacity
@@ -207,7 +198,6 @@ export function MatchingExercise({
                   styles.cardRight,
                   isSelected && styles.cardSelected,
                   isMatched && styles.cardMatched,
-                  isMatched && pairColor ? { borderColor: pairColor } : null,
                   isError && styles.cardError,
                 ]}>
                 {/* Point de connexion (côté gauche de la carte droite) */}
@@ -217,7 +207,6 @@ export function MatchingExercise({
                     styles.connectorDotLeft,
                     isSelected && styles.connectorDotSelected,
                     isMatched && styles.connectorDotMatched,
-                    isMatched && pairColor ? { backgroundColor: pairColor, borderColor: pairColor } : null,
                     isError && styles.connectorDotError,
                   ]}
                 />
