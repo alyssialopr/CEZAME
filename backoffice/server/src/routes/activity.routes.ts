@@ -2,7 +2,13 @@ import { Router } from 'express';
 import { requireAuth, AuthenticatedRequest } from '../middleware/auth.js';
 import { supabaseAdmin, hasServiceRoleKey } from '../config/supabase.js';
 import { activityPagination } from '../lib/pagination.js';
-import { aggregateActivity } from '../lib/activityStats.js';
+import {
+  aggregateActivity,
+  aggregateTimeSeries,
+  resolveRangeStartDate,
+  TimeSeriesGranularity,
+  TimeSeriesRange,
+} from '../lib/activityStats.js';
 
 const router = Router();
 
@@ -222,6 +228,69 @@ router.get('/stats', requireAuth, async (_req: AuthenticatedRequest, res) => {
     });
   } catch (err: any) {
     console.error('Erreur stats activity:', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+const VALID_RANGES: TimeSeriesRange[] = ['7d', '30d', '90d', 'all'];
+const VALID_GRANULARITIES: TimeSeriesGranularity[] = ['day', 'week'];
+const timeSeriesCache = new Map<string, { data: ReturnType<typeof aggregateTimeSeries>; cachedAt: number }>();
+
+// 2b. Séries temporelles pour l'évolution des métriques dans le temps
+router.get('/timeseries', requireAuth, async (req: AuthenticatedRequest, res) => {
+  try {
+    const rawRange = String(req.query.range || '30d') as TimeSeriesRange;
+    const rawGranularity = String(req.query.granularity || 'day') as TimeSeriesGranularity;
+
+    const range: TimeSeriesRange = VALID_RANGES.includes(rawRange) ? rawRange : '30d';
+    const granularity: TimeSeriesGranularity = VALID_GRANULARITIES.includes(rawGranularity)
+      ? rawGranularity
+      : 'day';
+
+    const cacheKey = `${range}:${granularity}`;
+    const now = Date.now();
+    const cached = timeSeriesCache.get(cacheKey);
+    if (cached && now - cached.cachedAt < CACHE_TTL) {
+      res.json(cached.data);
+      return;
+    }
+
+    const startDate = resolveRangeStartDate(range);
+    const startIso = startDate ? startDate.toISOString() : null;
+
+    const PAGE_SIZE = 1000;
+    let offset = 0;
+    const allEvents: any[] = [];
+
+    while (true) {
+      let query = supabaseAdmin
+        .from('user_events')
+        .select('session_id, user_id, event_type, event_name, properties, created_at')
+        .order('created_at', { ascending: true })
+        .range(offset, offset + PAGE_SIZE - 1);
+
+      if (startIso) {
+        query = query.gte('created_at', startIso);
+      }
+
+      const { data, error } = await query;
+      if (error) {
+        res.status(500).json({ error: error.message });
+        return;
+      }
+
+      const batch = data || [];
+      allEvents.push(...batch);
+      if (batch.length < PAGE_SIZE) break;
+      offset += PAGE_SIZE;
+    }
+
+    const result = aggregateTimeSeries(allEvents, { range, granularity });
+    timeSeriesCache.set(cacheKey, { data: result, cachedAt: now });
+
+    res.json(result);
+  } catch (err: any) {
+    console.error('Erreur timeseries activity:', err);
     res.status(500).json({ error: err.message });
   }
 });
