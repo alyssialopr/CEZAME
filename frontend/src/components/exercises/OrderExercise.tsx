@@ -97,8 +97,13 @@ export function OrderExercise({
   const rowLayoutsRef = useRef<Record<number, LayoutRectangle>>({});
   const rowRefs = useRef<Record<number, any>>({});
   const dragRowCentersRef = useRef<number[]>([]);
+  const dragRowHeightsRef = useRef<number[]>([]);
   const dragSourceIndexRef = useRef<number | null>(null);
   const dragStartCenterYRef = useRef<number>(0);
+  const rowShiftAnims = useMemo(
+    () => Array.from({ length: 12 }, () => new Animated.Value(0)),
+    []
+  );
 
   // Réinitialiser / mélanger quand la question change
   useEffect(() => {
@@ -109,15 +114,40 @@ export function OrderExercise({
     setHoverIndex(null);
     hoverIndexRef.current = null;
     dragY.setValue(0);
+    rowShiftAnims.forEach((anim) => anim.setValue(0));
     const isCorrect = shuffled.every((it, idx) => it.id === effectiveItems[idx]?.id);
     onOrderChangeRef.current(isCorrect);
-  }, [itemsKey, dragY]);
+  }, [itemsKey, dragY, rowShiftAnims]);
 
   const updateOrder = (newOrder: OrderItem[]) => {
     currentOrderRef.current = newOrder;
     setCurrentOrder(newOrder);
     const isCorrect = newOrder.every((it, idx) => it.id === effectiveItemsRef.current[idx]?.id);
     onOrderChangeRef.current(isCorrect);
+  };
+
+  const animateRowShifts = (sourceIndex: number | null, targetIndex: number | null) => {
+    const orderLen = currentOrderRef.current.length;
+    const draggedHeight =
+      sourceIndex !== null ? dragRowHeightsRef.current[sourceIndex] || 60 : 60;
+    const step = draggedHeight + 12; // 12 = styles.list.gap
+
+    for (let i = 0; i < orderLen; i++) {
+      if (i === sourceIndex || !rowShiftAnims[i]) continue;
+      let toValue = 0;
+      if (sourceIndex !== null && targetIndex !== null) {
+        if (sourceIndex < targetIndex && i > sourceIndex && i <= targetIndex) {
+          toValue = -step;
+        } else if (sourceIndex > targetIndex && i >= targetIndex && i < sourceIndex) {
+          toValue = step;
+        }
+      }
+      Animated.timing(rowShiftAnims[i], {
+        toValue,
+        duration: 140,
+        useNativeDriver: true,
+      }).start();
+    }
   };
 
   // Gestion tactile / souris fluide sans réordonnancement pendant le geste (zéro clignotement)
@@ -138,11 +168,16 @@ export function OrderExercise({
               const l = rowLayoutsRef.current[i];
               return l ? l.y + l.height / 2 : i * 72 + 30;
             });
+            const fallbackHeights = Array.from({ length: orderLen }, (_, i) => {
+              return rowLayoutsRef.current[i]?.height ?? 60;
+            });
             dragRowCentersRef.current = fallbackCenters;
+            dragRowHeightsRef.current = fallbackHeights;
             dragStartCenterYRef.current = fallbackCenters[handleIndex] ?? handleIndex * 72 + 30;
 
             // Mesure en coordonnées fenêtre au moment exact du début du drag
             const measuredCenters = [...fallbackCenters];
+            const measuredHeights = [...fallbackHeights];
             let measuredCount = 0;
             for (let i = 0; i < orderLen; i++) {
               const rawNode = rowRefs.current[i];
@@ -151,10 +186,12 @@ export function OrderExercise({
                 node.measureInWindow((_x: number, y: number, _w: number, h: number) => {
                   if (h > 0) {
                     measuredCenters[i] = y + h / 2;
+                    measuredHeights[i] = h;
                   }
                   measuredCount += 1;
                   if (measuredCount === orderLen) {
                     dragRowCentersRef.current = measuredCenters;
+                    dragRowHeightsRef.current = measuredHeights;
                     dragStartCenterYRef.current =
                       measuredCenters[handleIndex] ?? dragStartCenterYRef.current;
                   }
@@ -163,6 +200,7 @@ export function OrderExercise({
             }
 
             dragY.setValue(0);
+            rowShiftAnims.forEach((anim) => anim.setValue(0));
             setDraggedIndex(handleIndex);
             setHoverIndex(handleIndex);
             setSelectedToSwapIndex(null);
@@ -192,12 +230,14 @@ export function OrderExercise({
             if (targetIndex !== hoverIndexRef.current) {
               hoverIndexRef.current = targetIndex;
               setHoverIndex(targetIndex);
+              animateRowShifts(sourceIndex, targetIndex);
             }
           },
           onPanResponderRelease: () => {
             const sourceIndex = dragSourceIndexRef.current;
             const targetIndex = hoverIndexRef.current;
             dragY.setValue(0);
+            rowShiftAnims.forEach((anim) => anim.setValue(0));
             dragSourceIndexRef.current = null;
             hoverIndexRef.current = null;
             setDraggedIndex(null);
@@ -216,6 +256,7 @@ export function OrderExercise({
           },
           onPanResponderTerminate: () => {
             dragY.setValue(0);
+            rowShiftAnims.forEach((anim) => anim.setValue(0));
             dragSourceIndexRef.current = null;
             hoverIndexRef.current = null;
             setDraggedIndex(null);
@@ -223,7 +264,7 @@ export function OrderExercise({
           },
         })
       ),
-    [effectiveItems.length, dragY]
+    [effectiveItems.length, dragY, rowShiftAnims]
   );
 
   // Déplacer un élément vers le haut
@@ -315,11 +356,17 @@ export function OrderExercise({
                   isSelectedToSwap && styles.itemSelectedToSwap,
                   isDropTarget && styles.itemDropTarget,
                   isBeingDragged && styles.itemDragged,
-                  isBeingDragged && {
-                    transform: [{ translateY: dragY }],
-                    zIndex: 999,
-                    elevation: 8,
-                  },
+                  isBeingDragged
+                    ? {
+                        transform: [{ translateY: dragY }],
+                        zIndex: 999,
+                        elevation: 8,
+                      }
+                    : rowShiftAnims[index]
+                    ? {
+                        transform: [{ translateY: rowShiftAnims[index] }],
+                      }
+                    : null,
                   isAtCorrectPosition && styles.itemCorrect,
                   isAtWrongPosition && styles.itemWrong,
                 ]}>
