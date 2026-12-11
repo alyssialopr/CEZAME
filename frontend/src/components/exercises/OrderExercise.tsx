@@ -96,7 +96,7 @@ export function OrderExercise({
 
   const rowLayoutsRef = useRef<Record<number, LayoutRectangle>>({});
   const rowRefs = useRef<Record<number, any>>({});
-  const prevYByIdRef = useRef<Record<string, number>>({});
+  const isAnimatingSwapRef = useRef(false);
   const dragRowCentersRef = useRef<number[]>([]);
   const dragRowHeightsRef = useRef<number[]>([]);
   const dragSourceIndexRef = useRef<number | null>(null);
@@ -119,7 +119,7 @@ export function OrderExercise({
     setHoverIndex(null);
     hoverIndexRef.current = null;
     dragY.setValue(0);
-    prevYByIdRef.current = {};
+    isAnimatingSwapRef.current = false;
     Object.values(rowAnimsById).forEach((anim) => anim.setValue(0));
     const isCorrect = shuffled.every((it, idx) => it.id === effectiveItems[idx]?.id);
     onOrderChangeRef.current(isCorrect);
@@ -132,15 +132,39 @@ export function OrderExercise({
     onOrderChangeRef.current(isCorrect);
   };
 
-  const snapshotRowPositions = () => {
-    const snapshot: Record<string, number> = {};
-    currentOrderRef.current.forEach((it, idx) => {
-      const y = rowLayoutsRef.current[idx]?.y;
-      if (typeof y === 'number') {
-        snapshot[it.id] = y;
-      }
-    });
-    prevYByIdRef.current = snapshot;
+  const animateSwapAndCommit = (idxA: number, idxB: number, newOrder: OrderItem[]) => {
+    const itemA = currentOrder[idxA];
+    const itemB = currentOrder[idxB];
+    const animA = itemA ? rowAnimsById[itemA.id] : undefined;
+    const animB = itemB ? rowAnimsById[itemB.id] : undefined;
+
+    const layoutA = rowLayoutsRef.current[idxA];
+    const layoutB = rowLayoutsRef.current[idxB];
+    const deltaY =
+      layoutA && layoutB
+        ? layoutB.y - layoutA.y
+        : (idxB - idxA) * ((layoutA?.height || 60) + 12);
+
+    updateOrder(newOrder);
+
+    if (!animA || !animB || Math.abs(deltaY) < 1) {
+      return;
+    }
+
+    animA.setValue(-deltaY);
+    animB.setValue(deltaY);
+    Animated.parallel([
+      Animated.timing(animA, {
+        toValue: 0,
+        duration: 140,
+        useNativeDriver: true,
+      }),
+      Animated.timing(animB, {
+        toValue: 0,
+        duration: 140,
+        useNativeDriver: true,
+      }),
+    ]).start();
   };
 
   const animateRowShifts = (sourceIndex: number | null, targetIndex: number | null) => {
@@ -288,44 +312,42 @@ export function OrderExercise({
 
   // Déplacer un élément vers le haut
   const moveUp = (index: number) => {
-    if (index === 0 || disabled || isRevealed) return;
-    snapshotRowPositions();
+    if (index === 0 || disabled || isRevealed || isAnimatingSwapRef.current) return;
     const newOrder = [...currentOrder];
     const temp = newOrder[index];
     newOrder[index] = newOrder[index - 1];
     newOrder[index - 1] = temp;
-    updateOrder(newOrder);
     setSelectedToSwapIndex(null);
+    animateSwapAndCommit(index, index - 1, newOrder);
   };
 
   // Déplacer un élément vers le bas
   const moveDown = (index: number) => {
-    if (index === currentOrder.length - 1 || disabled || isRevealed) return;
-    snapshotRowPositions();
+    if (index === currentOrder.length - 1 || disabled || isRevealed || isAnimatingSwapRef.current) return;
     const newOrder = [...currentOrder];
     const temp = newOrder[index];
     newOrder[index] = newOrder[index + 1];
     newOrder[index + 1] = temp;
-    updateOrder(newOrder);
     setSelectedToSwapIndex(null);
+    animateSwapAndCommit(index, index + 1, newOrder);
   };
 
   // Échange rapide au clic (Tap-to-Swap)
   const handleItemPress = (index: number) => {
-    if (disabled || isRevealed) return;
+    if (disabled || isRevealed || isAnimatingSwapRef.current) return;
 
     if (selectedToSwapIndex === null) {
       setSelectedToSwapIndex(index);
     } else if (selectedToSwapIndex === index) {
       setSelectedToSwapIndex(null);
     } else {
-      snapshotRowPositions();
+      const idxA = selectedToSwapIndex;
       const newOrder = [...currentOrder];
-      const temp = newOrder[selectedToSwapIndex];
-      newOrder[selectedToSwapIndex] = newOrder[index];
+      const temp = newOrder[idxA];
+      newOrder[idxA] = newOrder[index];
       newOrder[index] = temp;
-      updateOrder(newOrder);
       setSelectedToSwapIndex(null);
+      animateSwapAndCommit(idxA, index, newOrder);
     }
   };
 
@@ -371,22 +393,7 @@ export function OrderExercise({
                   rowRefs.current[index] = el;
                 }}
                 onLayout={(e) => {
-                  const layout = e.nativeEvent.layout;
-                  rowLayoutsRef.current[index] = layout;
-                  const prevY = prevYByIdRef.current[item.id];
-                  if (typeof prevY === 'number') {
-                    delete prevYByIdRef.current[item.id];
-                    const deltaY = prevY - layout.y;
-                    const anim = rowAnimsById[item.id];
-                    if (anim && Math.abs(deltaY) > 1) {
-                      anim.setValue(deltaY);
-                      Animated.timing(anim, {
-                        toValue: 0,
-                        duration: 140,
-                        useNativeDriver: true,
-                      }).start();
-                    }
-                  }
+                  rowLayoutsRef.current[index] = e.nativeEvent.layout;
                 }}
                 style={[
                   styles.itemRow,
