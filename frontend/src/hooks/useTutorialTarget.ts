@@ -16,9 +16,13 @@ import { useTutorial } from '@/providers/TutorialProvider';
  * l'étape est affichée : si la cible bouge (en-tête chargé après coup, défilement,
  * rotation), le spotlight la suit au lieu de rester sur l'ancienne position.
  */
-export function useTutorialTarget(id: TutorialStepId, ref: React.RefObject<ViewInstance | null>) {
+export function useTutorialTarget(
+  id: TutorialStepId,
+  ref: React.RefObject<ViewInstance | null>,
+  enabled = true
+) {
   const { isActive, currentStep, setTargetRect } = useTutorial();
-  const isCurrent = isActive && currentStep?.id === id;
+  const isCurrent = enabled && isActive && currentStep?.id === id;
 
   useFocusEffect(
     useCallback(() => {

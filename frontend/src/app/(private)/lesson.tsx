@@ -1,7 +1,7 @@
 import { Image } from "expo-image";
 import { Redirect, useLocalSearchParams, useRouter } from "expo-router";
 import { Heart, HeartCrack, X, BookOpen } from "lucide-react-native";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Animated, Modal, Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View, type ViewInstance } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -30,6 +30,24 @@ import { useHearts } from "@/providers/HeartsProvider";
 import { resolveQuestionType } from "@/services/lessonsService";
 import { tracker } from "@/services/trackerService";
 
+// Mélange déterministe (pur) pour les options QCM afin d'éviter que la bonne réponse soit toujours en A
+function seededShuffle<T>(array: T[], seedStr: string): T[] {
+  const arr = [...array];
+  let seed = 2166136261;
+  for (let i = 0; i < seedStr.length; i++) {
+    seed ^= seedStr.charCodeAt(i);
+    seed = Math.imul(seed, 16777619);
+  }
+  for (let i = arr.length - 1; i > 0; i--) {
+    seed ^= seed << 13;
+    seed ^= seed >>> 17;
+    seed ^= seed << 5;
+    const j = Math.abs(seed) % (i + 1);
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
 export default function LessonScreen() {
   const router = useRouter();
   const { category: categoryId, lessonId } = useLocalSearchParams<{
@@ -51,7 +69,7 @@ export default function LessonScreen() {
   const [isGameOverModalOpen, setIsGameOverModalOpen] = useState(false);
   const [isLessonModalVisible, setIsLessonModalVisible] = useState(false);
 
-  const quizStartTimeRef = useRef<number>(Date.now());
+  const quizStartTimeRef = useRef<number>(0);
   const { hearts, loseHeart, refillWithGems } = useHearts();
   const heartScaleAnim = useRef(new Animated.Value(1)).current;
   const { gems } = useRewards();
@@ -76,6 +94,10 @@ export default function LessonScreen() {
 
   const category = CATEGORIES.find((item) => item.id === categoryId);
 
+  useEffect(() => {
+    quizStartTimeRef.current = Date.now();
+  }, []);
+
   // Réinitialiser les états dès qu'on change de question
   useEffect(() => {
     setSelectedLetter(null);
@@ -90,15 +112,15 @@ export default function LessonScreen() {
     setIsMatchingComplete(false);
   }, [questionIndex]);
 
-  if (!lesson || !category) {
-    return <Redirect href="/categories" />;
-  }
+  // Dès que les cœurs tombent à 0, bloquer immédiatement la leçon
+  useEffect(() => {
+    if (hearts <= 0) {
+      setIsGameOverModalOpen(true);
+    }
+  }, [hearts]);
 
-  const questions = lesson.questions || [];
+  const questions = lesson?.questions || [];
   const question = questions[questionIndex];
-  const isLastQuestion = questions.length === 0 || questionIndex === questions.length - 1;
-  const contentScreensCount = lesson.screens?.length || 1;
-  const totalSteps = contentScreensCount + (questions.length || 4);
 
   // 1. Parsing défensif des options (supporte objet, chaîne JSON Supabase/AsyncStorage, ou tableau)
   let rawOptions = question?.options;
@@ -110,6 +132,20 @@ export default function LessonScreen() {
 
   const optionsArr = Array.isArray(rawOptions) ? rawOptions : [];
   const exerciseType = resolveQuestionType(question?.type, rawOptions);
+
+  const shuffledQcmOptions = useMemo(() => {
+    if (exerciseType !== 'qcm' || optionsArr.length <= 1) return optionsArr;
+    return seededShuffle(optionsArr, `${effectiveLessonId}:${questionIndex}:${optionsArr.length}`);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [effectiveLessonId, questionIndex, exerciseType, optionsArr.length]);
+
+  if (!lesson || !category) {
+    return <Redirect href="/categories" />;
+  }
+
+  const isLastQuestion = questions.length === 0 || questionIndex === questions.length - 1;
+  const contentScreensCount = lesson.screens?.length || 1;
+  const totalSteps = contentScreensCount + (questions.length || 4);
 
   const scenarioData: ScenarioData = (
     Array.isArray(rawOptions) && exerciseType === 'scenario' ? rawOptions[0] : rawOptions
@@ -162,13 +198,6 @@ export default function LessonScreen() {
       }),
     ]).start();
   }
-
-  // Dès que les cœurs tombent à 0, bloquer immédiatement la leçon
-  useEffect(() => {
-    if (hearts <= 0) {
-      setIsGameOverModalOpen(true);
-    }
-  }, [hearts]);
 
   async function handleMistake() {
     triggerHeartLossFeedback();
@@ -301,6 +330,7 @@ export default function LessonScreen() {
 
   async function handleContinue() {
     if (!isQuestionAnswered) return;
+    pressTarget("lesson-question");
 
     // Si les coeurs sont épuisés, bloquer la progression et afficher le modal de Game Over
     if (hearts <= 0) {
@@ -482,8 +512,8 @@ export default function LessonScreen() {
           </View>
         ) : (
           <View ref={optionsRef} style={styles.options}>
-            {optionsArr.map((option: any, index: number) => {
-              const optionLetter = option.letter || String.fromCharCode(65 + index);
+            {shuffledQcmOptions.map((option: any, index: number) => {
+              const optionLetter = String.fromCharCode(65 + index);
               const isSelected = selectedLetter === optionLetter;
               const isRevealed = selectedLetter !== null;
               const isCorrectOption = isRevealed && option.correct;
