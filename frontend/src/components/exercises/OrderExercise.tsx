@@ -96,14 +96,19 @@ export function OrderExercise({
 
   const rowLayoutsRef = useRef<Record<number, LayoutRectangle>>({});
   const rowRefs = useRef<Record<number, any>>({});
+  const prevYByIdRef = useRef<Record<string, number>>({});
   const dragRowCentersRef = useRef<number[]>([]);
   const dragRowHeightsRef = useRef<number[]>([]);
   const dragSourceIndexRef = useRef<number | null>(null);
   const dragStartCenterYRef = useRef<number>(0);
-  const rowShiftAnims = useMemo(
-    () => Array.from({ length: 12 }, () => new Animated.Value(0)),
-    []
-  );
+  const rowAnimsById = useMemo(() => {
+    const map: Record<string, Animated.Value> = {};
+    effectiveItems.forEach((it) => {
+      map[it.id] = new Animated.Value(0);
+    });
+    return map;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [itemsKey]);
 
   // Réinitialiser / mélanger quand la question change
   useEffect(() => {
@@ -114,16 +119,28 @@ export function OrderExercise({
     setHoverIndex(null);
     hoverIndexRef.current = null;
     dragY.setValue(0);
-    rowShiftAnims.forEach((anim) => anim.setValue(0));
+    prevYByIdRef.current = {};
+    Object.values(rowAnimsById).forEach((anim) => anim.setValue(0));
     const isCorrect = shuffled.every((it, idx) => it.id === effectiveItems[idx]?.id);
     onOrderChangeRef.current(isCorrect);
-  }, [itemsKey, dragY, rowShiftAnims]);
+  }, [itemsKey, dragY, rowAnimsById]);
 
   const updateOrder = (newOrder: OrderItem[]) => {
     currentOrderRef.current = newOrder;
     setCurrentOrder(newOrder);
     const isCorrect = newOrder.every((it, idx) => it.id === effectiveItemsRef.current[idx]?.id);
     onOrderChangeRef.current(isCorrect);
+  };
+
+  const snapshotRowPositions = () => {
+    const snapshot: Record<string, number> = {};
+    currentOrderRef.current.forEach((it, idx) => {
+      const y = rowLayoutsRef.current[idx]?.y;
+      if (typeof y === 'number') {
+        snapshot[it.id] = y;
+      }
+    });
+    prevYByIdRef.current = snapshot;
   };
 
   const animateRowShifts = (sourceIndex: number | null, targetIndex: number | null) => {
@@ -133,7 +150,9 @@ export function OrderExercise({
     const step = draggedHeight + 12; // 12 = styles.list.gap
 
     for (let i = 0; i < orderLen; i++) {
-      if (i === sourceIndex || !rowShiftAnims[i]) continue;
+      const itemId = currentOrderRef.current[i]?.id;
+      const anim = itemId ? rowAnimsById[itemId] : undefined;
+      if (i === sourceIndex || !anim) continue;
       let toValue = 0;
       if (sourceIndex !== null && targetIndex !== null) {
         if (sourceIndex < targetIndex && i > sourceIndex && i <= targetIndex) {
@@ -142,7 +161,7 @@ export function OrderExercise({
           toValue = step;
         }
       }
-      Animated.timing(rowShiftAnims[i], {
+      Animated.timing(anim, {
         toValue,
         duration: 140,
         useNativeDriver: true,
@@ -200,7 +219,7 @@ export function OrderExercise({
             }
 
             dragY.setValue(0);
-            rowShiftAnims.forEach((anim) => anim.setValue(0));
+            Object.values(rowAnimsById).forEach((anim) => anim.setValue(0));
             setDraggedIndex(handleIndex);
             setHoverIndex(handleIndex);
             setSelectedToSwapIndex(null);
@@ -237,7 +256,7 @@ export function OrderExercise({
             const sourceIndex = dragSourceIndexRef.current;
             const targetIndex = hoverIndexRef.current;
             dragY.setValue(0);
-            rowShiftAnims.forEach((anim) => anim.setValue(0));
+            Object.values(rowAnimsById).forEach((anim) => anim.setValue(0));
             dragSourceIndexRef.current = null;
             hoverIndexRef.current = null;
             setDraggedIndex(null);
@@ -256,7 +275,7 @@ export function OrderExercise({
           },
           onPanResponderTerminate: () => {
             dragY.setValue(0);
-            rowShiftAnims.forEach((anim) => anim.setValue(0));
+            Object.values(rowAnimsById).forEach((anim) => anim.setValue(0));
             dragSourceIndexRef.current = null;
             hoverIndexRef.current = null;
             setDraggedIndex(null);
@@ -264,12 +283,13 @@ export function OrderExercise({
           },
         })
       ),
-    [effectiveItems.length, dragY, rowShiftAnims]
+    [effectiveItems.length, dragY, rowAnimsById]
   );
 
   // Déplacer un élément vers le haut
   const moveUp = (index: number) => {
     if (index === 0 || disabled || isRevealed) return;
+    snapshotRowPositions();
     const newOrder = [...currentOrder];
     const temp = newOrder[index];
     newOrder[index] = newOrder[index - 1];
@@ -281,6 +301,7 @@ export function OrderExercise({
   // Déplacer un élément vers le bas
   const moveDown = (index: number) => {
     if (index === currentOrder.length - 1 || disabled || isRevealed) return;
+    snapshotRowPositions();
     const newOrder = [...currentOrder];
     const temp = newOrder[index];
     newOrder[index] = newOrder[index + 1];
@@ -298,6 +319,7 @@ export function OrderExercise({
     } else if (selectedToSwapIndex === index) {
       setSelectedToSwapIndex(null);
     } else {
+      snapshotRowPositions();
       const newOrder = [...currentOrder];
       const temp = newOrder[selectedToSwapIndex];
       newOrder[selectedToSwapIndex] = newOrder[index];
@@ -349,7 +371,22 @@ export function OrderExercise({
                   rowRefs.current[index] = el;
                 }}
                 onLayout={(e) => {
-                  rowLayoutsRef.current[index] = e.nativeEvent.layout;
+                  const layout = e.nativeEvent.layout;
+                  rowLayoutsRef.current[index] = layout;
+                  const prevY = prevYByIdRef.current[item.id];
+                  if (typeof prevY === 'number') {
+                    delete prevYByIdRef.current[item.id];
+                    const deltaY = prevY - layout.y;
+                    const anim = rowAnimsById[item.id];
+                    if (anim && Math.abs(deltaY) > 1) {
+                      anim.setValue(deltaY);
+                      Animated.timing(anim, {
+                        toValue: 0,
+                        duration: 140,
+                        useNativeDriver: true,
+                      }).start();
+                    }
+                  }
                 }}
                 style={[
                   styles.itemRow,
@@ -362,9 +399,9 @@ export function OrderExercise({
                         zIndex: 999,
                         elevation: 8,
                       }
-                    : rowShiftAnims[index]
+                    : rowAnimsById[item.id]
                     ? {
-                        transform: [{ translateY: rowShiftAnims[index] }],
+                        transform: [{ translateY: rowAnimsById[item.id] }],
                       }
                     : null,
                   isAtCorrectPosition && styles.itemCorrect,
