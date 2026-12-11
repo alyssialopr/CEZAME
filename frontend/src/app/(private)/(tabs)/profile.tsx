@@ -179,7 +179,7 @@ export default function ProfileScreen() {
         <View style={styles.profileCard}>
           <TouchableOpacity
             style={styles.editButton}
-            onPress={() => router.push("/(private)/(tabs)/settings")}>
+            onPress={openEdit}>
             <Pencil size={14} color="#8A8A99" />
           </TouchableOpacity>
 

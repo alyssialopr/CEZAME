@@ -1,7 +1,7 @@
 import { Image } from "expo-image";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { Award, Flame, Gem, Heart, Zap } from "lucide-react-native";
-import { ScrollView, StyleSheet, Text, TouchableOpacity, View, Dimensions } from "react-native";
+import { ScrollView, StyleSheet, Text, TouchableOpacity, View, useWindowDimensions } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import ConfettiCannon from "react-native-confetti-cannon";
 import { useProgress } from "@/hooks/useProgress";
@@ -160,11 +160,18 @@ const styles = StyleSheet.create({
     height: 170,
     marginBottom: 12,
   },
+  mascotCompact: {
+    marginBottom: 8,
+  },
   title: {
     fontSize: 28,
     fontWeight: "800",
     color: "#000000",
     marginBottom: 16,
+  },
+  titleCompact: {
+    fontSize: 24,
+    marginBottom: 12,
   },
   streakCard: {
     backgroundColor: "#FFFFFF",
