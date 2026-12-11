@@ -1,7 +1,7 @@
 import { Image } from "expo-image";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { Award, Flame, Gem, Heart, Zap } from "lucide-react-native";
-import { StyleSheet, Text, TouchableOpacity, View, Dimensions } from "react-native";
+import { ScrollView, StyleSheet, Text, TouchableOpacity, View, Dimensions } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import ConfettiCannon from "react-native-confetti-cannon";
 import { useProgress } from "@/hooks/useProgress";
@@ -53,7 +53,10 @@ export default function ScoreScreen() {
         explosionSpeed={350}
       />
       <View style={styles.container}>
-        <View style={styles.content}>
+        <ScrollView
+          contentContainerStyle={styles.content}
+          showsVerticalScrollIndicator={false}
+          bounces={false}>
           <Image
             source={require("@/images/RicoJoy.svg")}
             style={styles.mascot}
@@ -105,7 +108,7 @@ export default function ScoreScreen() {
               <Text style={styles.gemText}>+10 💎</Text>
             </View>
           </View>
-        </View>
+        </ScrollView>
 
         <View style={styles.footer}>
           <TouchableOpacity testID="score-continue" style={styles.finishButton} onPress={handleFinish}>
@@ -129,31 +132,32 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   content: {
-    flex: 1,
+    flexGrow: 1,
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: 20,
+    paddingVertical: 16,
   },
   mascot: {
     width: "100%",
-    height: 350,
-    marginBottom: 20,
+    height: 170,
+    marginBottom: 12,
   },
   title: {
-    fontSize: 32,
+    fontSize: 28,
     fontWeight: "800",
     color: "#000000",
-    marginBottom: 24,
+    marginBottom: 16,
   },
   streakCard: {
     backgroundColor: "#FFFFFF",
     borderRadius: 16,
-    paddingVertical: 20,
+    paddingVertical: 16,
     paddingHorizontal: 24,
     borderWidth: 2,
     borderColor: "#E5E5E5",
     alignItems: "center",
-    marginBottom: 24,
+    marginBottom: 16,
     width: "100%",
   },
   flamesRow: {
