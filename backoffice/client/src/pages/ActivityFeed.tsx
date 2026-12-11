@@ -1,7 +1,14 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { Header } from '../components/layout/Header.js';
+import { TimeSeriesChart } from '../components/analytics/TimeSeriesChart.js';
 import api from '../services/api.js';
-import { UserActivityEvent, ActivityStats } from '../types/index.js';
+import {
+  UserActivityEvent,
+  ActivityStats,
+  TimeSeriesPoint,
+  TimeSeriesRange,
+  TimeSeriesGranularity,
+} from '../types/index.js';
 import { formatRelativeTime, getEventBadgeInfo } from '../lib/activity.js';
 import {
   Activity,
@@ -23,14 +30,16 @@ import {
   ArrowRight,
   Check,
   HelpCircle,
+  TrendingUp,
 } from 'lucide-react';
 
-type WidgetKey = 'overview' | 'categories' | 'funnel' | 'exercises' | 'engagement';
+type WidgetKey = 'overview' | 'trends' | 'categories' | 'funnel' | 'exercises' | 'engagement';
 
 const STORAGE_KEY = '@cezame_activity_visible_widgets';
 
 const DEFAULT_WIDGETS: Record<WidgetKey, boolean> = {
   overview: true,
+  trends: true,
   categories: true,
   funnel: true,
   exercises: true,
@@ -40,6 +49,10 @@ const DEFAULT_WIDGETS: Record<WidgetKey, boolean> = {
 export const ActivityFeed: React.FC = () => {
   const [events, setEvents] = useState<UserActivityEvent[]>([]);
   const [stats, setStats] = useState<ActivityStats | null>(null);
+  const [timeSeriesPoints, setTimeSeriesPoints] = useState<TimeSeriesPoint[]>([]);
+  const [tsRange, setTsRange] = useState<TimeSeriesRange>('30d');
+  const [tsGranularity, setTsGranularity] = useState<TimeSeriesGranularity>('day');
+  const [tsLoading, setTsLoading] = useState(true);
   const [loading, setLoading] = useState(true);
   const [autoRefresh, setAutoRefresh] = useState(false);
 
@@ -47,7 +60,7 @@ export const ActivityFeed: React.FC = () => {
   const [visibleWidgets, setVisibleWidgets] = useState<Record<WidgetKey, boolean>>(() => {
     try {
       const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved) return JSON.parse(saved);
+      if (saved) return { ...DEFAULT_WIDGETS, ...JSON.parse(saved) };
     } catch {}
     return DEFAULT_WIDGETS;
   });
@@ -76,6 +89,7 @@ export const ActivityFeed: React.FC = () => {
   const setAllWidgets = (value: boolean) => {
     const updated: Record<WidgetKey, boolean> = {
       overview: value,
+      trends: value,
       categories: value,
       funnel: value,
       exercises: value,
@@ -123,9 +137,25 @@ export const ActivityFeed: React.FC = () => {
     }
   };
 
+  const fetchTimeSeries = useCallback(async () => {
+    setTsLoading(true);
+    try {
+      const res = await api.get(`/activity/timeseries?range=${tsRange}&granularity=${tsGranularity}`);
+      setTimeSeriesPoints(res.data.points || []);
+    } catch (err) {
+      console.error('Erreur chargement séries temporelles:', err);
+    } finally {
+      setTsLoading(false);
+    }
+  }, [tsRange, tsGranularity]);
+
   useEffect(() => {
     fetchStats();
   }, []);
+
+  useEffect(() => {
+    fetchTimeSeries();
+  }, [fetchTimeSeries]);
 
   useEffect(() => {
     fetchEvents(1);
@@ -137,9 +167,10 @@ export const ActivityFeed: React.FC = () => {
     const interval = setInterval(() => {
       fetchEvents(page);
       fetchStats();
+      fetchTimeSeries();
     }, 6000);
     return () => clearInterval(interval);
-  }, [autoRefresh, page, fetchEvents]);
+  }, [autoRefresh, page, fetchEvents, fetchTimeSeries]);
 
   const toggleExpand = (id: string) => {
     setExpandedEventIds((prev) => ({ ...prev, [id]: !prev[id] }));
@@ -149,6 +180,7 @@ export const ActivityFeed: React.FC = () => {
 
   const widgetDefinitions: { id: WidgetKey; label: string; icon: any }[] = [
     { id: 'overview', label: 'Indicateurs Clés', icon: Activity },
+    { id: 'trends', label: 'Évolution', icon: TrendingUp },
     { id: 'categories', label: 'Popularité Catégories', icon: BarChart3 },
     { id: 'funnel', label: 'Entonnoir (Passage Quiz)', icon: ArrowRight },
     { id: 'exercises', label: 'Difficulté & Questions', icon: HelpCircle },
@@ -340,6 +372,18 @@ export const ActivityFeed: React.FC = () => {
               </div>
             </div>
           </div>
+        )}
+
+        {/* 1c. ÉVOLUTION DANS LE TEMPS */}
+        {visibleWidgets.trends && (
+          <TimeSeriesChart
+            points={timeSeriesPoints}
+            range={tsRange}
+            granularity={tsGranularity}
+            loading={tsLoading}
+            onRangeChange={setTsRange}
+            onGranularityChange={setTsGranularity}
+          />
         )}
 
         {/* 2. BLOC POPULARITÉ DES CATÉGORIES (FINANCE VS VOITURE VS SANTÉ...) */}

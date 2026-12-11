@@ -9,7 +9,7 @@ import {
 } from '../src/lib/lessonTransfer.js';
 import { buildFallbackUsers, isTesterUser, resolveUserRole } from '../src/lib/users.js';
 import { activityPagination, auditPagination } from '../src/lib/pagination.js';
-import { aggregateActivity } from '../src/lib/activityStats.js';
+import { aggregateActivity, aggregateTimeSeries } from '../src/lib/activityStats.js';
 
 describe('lessonTransfer', () => {
   it("construit l'export au format 1.0", () => {
@@ -211,5 +211,94 @@ describe('aggregateActivity', () => {
     expect(r.topScreens).toHaveLength(5);
     expect(r.topEvents).toHaveLength(6);
     expect(r.activeUsersToday).toBe(0);
+  });
+});
+
+describe('aggregateTimeSeries', () => {
+  it('produit une série continue sur 7 jours avec déduplication sessions/utilisateurs', () => {
+    const now = new Date('2026-12-10T12:00:00Z');
+    const events = [
+      {
+        session_id: 's1',
+        user_id: 'u1',
+        event_type: 'screen_view',
+        event_name: 'screen_view',
+        created_at: '2026-12-08T10:00:00Z',
+      },
+      {
+        session_id: 's1',
+        user_id: 'u1',
+        event_type: 'lesson',
+        event_name: 'lesson_opened',
+        created_at: '2026-12-08T10:05:00Z',
+      },
+      {
+        session_id: 's2',
+        user_id: 'u2',
+        event_type: 'lesson',
+        event_name: 'question_answered',
+        properties: { isCorrect: true },
+        created_at: '2026-12-10T09:00:00Z',
+      },
+      {
+        session_id: 's2',
+        user_id: 'u2',
+        event_type: 'lesson',
+        event_name: 'question_answered',
+        properties: { isCorrect: false },
+        created_at: '2026-12-10T09:01:00Z',
+      },
+    ];
+
+    const res = aggregateTimeSeries(events, { range: '7d', granularity: 'day', now });
+    expect(res.points).toHaveLength(7);
+    expect(res.points[0].date).toBe('2026-12-04');
+    expect(res.points[6].date).toBe('2026-12-10');
+
+    const dec8 = res.points.find((p) => p.date === '2026-12-08');
+    expect(dec8).toMatchObject({
+      sessions: 1,
+      screenViews: 1,
+      activeUsers: 1,
+      lessonsOpened: 1,
+      lessonsCompleted: 0,
+      successRate: null,
+    });
+
+    const dec10 = res.points.find((p) => p.date === '2026-12-10');
+    expect(dec10).toMatchObject({
+      sessions: 1,
+      activeUsers: 1,
+      questionsTotal: 2,
+      questionsCorrect: 1,
+      successRate: 50,
+    });
+  });
+
+  it('regroupe par semaine ISO quand granularity=week', () => {
+    const now = new Date('2026-12-10T12:00:00Z');
+    const events = [
+      {
+        session_id: 's1',
+        event_type: 'screen_view',
+        event_name: 'screen_view',
+        created_at: '2026-12-08T10:00:00Z', // mardi de la semaine du 2026-12-07
+      },
+      {
+        session_id: 's2',
+        event_type: 'lesson',
+        event_name: 'lesson_completed',
+        created_at: '2026-12-10T10:00:00Z', // jeudi de la même semaine
+      },
+    ];
+
+    const res = aggregateTimeSeries(events, { range: '7d', granularity: 'week', now });
+    const weekBucket = res.points.find((p) => p.date === '2026-12-07');
+    expect(weekBucket).toBeDefined();
+    expect(weekBucket).toMatchObject({
+      sessions: 2,
+      screenViews: 1,
+      lessonsCompleted: 1,
+    });
   });
 });

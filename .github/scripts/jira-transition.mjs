@@ -195,19 +195,18 @@ function appendSummary(lines) {
   appendFileSync(summaryPath, `${lines.join("\n")}\n`, "utf8");
 }
 
-async function main() {
-  const baseUrl = process.env.JIRA_BASE_URL?.trim();
-  const userEmail = process.env.JIRA_USER_EMAIL?.trim();
-  const apiToken = process.env.JIRA_API_TOKEN?.trim();
-  const targetStatusRaw = process.env.JIRA_TARGET_STATUS?.trim();
-  const skipStatusesRaw = process.env.JIRA_SKIP_STATUSES?.trim() ?? "";
-  const projectKeys = process.env.JIRA_PROJECT_KEY?.trim() ?? "";
-  const sourceText = process.env.JIRA_SOURCE_TEXT ?? "";
-
+export async function runTransitions({
+  sourceText,
+  targetStatusRaw,
+  skipStatusesRaw = "",
+  projectKeys = "",
+  baseUrl = process.env.JIRA_BASE_URL?.trim(),
+  userEmail = process.env.JIRA_USER_EMAIL?.trim(),
+  apiToken = process.env.JIRA_API_TOKEN?.trim(),
+  fetchImpl = fetch,
+}) {
   if (!targetStatusRaw) {
-    console.error("JIRA_TARGET_STATUS est requis.");
-    process.exitCode = 1;
-    return;
+    throw new Error("JIRA_TARGET_STATUS est requis.");
   }
 
   const issueKeys = extractIssueKeys(sourceText, projectKeys);
@@ -217,7 +216,7 @@ async function main() {
       `### Jira Automation (${targetStatusRaw})`,
       "Aucun ticket Jira détecté.",
     ]);
-    return;
+    return [];
   }
 
   if (!baseUrl || !userEmail || !apiToken) {
@@ -228,7 +227,7 @@ async function main() {
       `### Jira Automation (${targetStatusRaw})`,
       `Secrets Jira manquants — tickets détectés : ${issueKeys.join(", ")}.`,
     ]);
-    return;
+    return [];
   }
 
   const authHeader = `Basic ${Buffer.from(`${userEmail}:${apiToken}`).toString("base64")}`;
@@ -250,6 +249,7 @@ async function main() {
         skipIfStatuses,
         baseUrl,
         authHeader,
+        fetchImpl,
       });
       results.push(res);
       console.log(`[${res.issueKey}] (${res.outcome}) ${res.detail}`);
@@ -267,6 +267,23 @@ async function main() {
     (r) => `- **${r.issueKey}** (${r.outcome}) : ${r.detail}`
   );
   appendSummary([`### Jira Automation (${targetStatusRaw})`, ...summaryRows]);
+  return results;
+}
+
+async function main() {
+  const targetStatusRaw = process.env.JIRA_TARGET_STATUS?.trim();
+  if (!targetStatusRaw) {
+    console.error("JIRA_TARGET_STATUS est requis.");
+    process.exitCode = 1;
+    return;
+  }
+
+  await runTransitions({
+    sourceText: process.env.JIRA_SOURCE_TEXT ?? "",
+    targetStatusRaw,
+    skipStatusesRaw: process.env.JIRA_SKIP_STATUSES?.trim() ?? "",
+    projectKeys: process.env.JIRA_PROJECT_KEY?.trim() ?? "",
+  });
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

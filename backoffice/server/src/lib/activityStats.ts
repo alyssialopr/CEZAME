@@ -4,7 +4,23 @@ export interface ActivityEvent {
   screen_name?: string | null;
   properties?: Record<string, any> | null;
   user_id?: string | null;
+  session_id?: string | null;
   created_at: string;
+}
+
+export type TimeSeriesRange = '7d' | '30d' | '90d' | 'all';
+export type TimeSeriesGranularity = 'day' | 'week';
+
+export interface TimeSeriesPoint {
+  date: string;
+  sessions: number;
+  screenViews: number;
+  activeUsers: number;
+  lessonsOpened: number;
+  lessonsCompleted: number;
+  questionsTotal: number;
+  questionsCorrect: number;
+  successRate: number | null;
 }
 
 // Les clés viennent des événements envoyés par l'app (noms, prompts, types) :
@@ -243,4 +259,147 @@ export function aggregateActivity(events: ActivityEvent[], todayIso: string) {
       onboardingRate,
     },
   };
+}
+
+function toUtcDayKey(d: Date): string {
+  return d.toISOString().slice(0, 10);
+}
+
+function toUtcWeekStartKey(d: Date): string {
+  const copy = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+  const day = copy.getUTCDay();
+  const diffToMonday = day === 0 ? -6 : 1 - day;
+  copy.setUTCDate(copy.getUTCDate() + diffToMonday);
+  return toUtcDayKey(copy);
+}
+
+export function resolveRangeStartDate(range: TimeSeriesRange, now: Date = new Date()): Date | null {
+  if (range === 'all') return null;
+  const days = range === '7d' ? 7 : range === '90d' ? 90 : 30;
+  const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  start.setUTCDate(start.getUTCDate() - (days - 1));
+  return start;
+}
+
+export function aggregateTimeSeries(
+  events: ActivityEvent[],
+  options: {
+    range?: TimeSeriesRange;
+    granularity?: TimeSeriesGranularity;
+    now?: Date;
+  } = {}
+): { range: TimeSeriesRange; granularity: TimeSeriesGranularity; points: TimeSeriesPoint[] } {
+  const range: TimeSeriesRange = options.range || '30d';
+  const granularity: TimeSeriesGranularity = options.granularity || 'day';
+  const now = options.now || new Date();
+
+  const endDay = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  let startDay = resolveRangeStartDate(range, now);
+
+  if (!startDay) {
+    if (events.length === 0) {
+      return { range, granularity, points: [] };
+    }
+    let minTime = Infinity;
+    for (const ev of events) {
+      const t = Date.parse(ev.created_at);
+      if (!Number.isNaN(t) && t < minTime) minTime = t;
+    }
+    if (!Number.isFinite(minTime)) {
+      return { range, granularity, points: [] };
+    }
+    const first = new Date(minTime);
+    startDay = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth(), first.getUTCDate()));
+  }
+
+  const getKey = (d: Date) => (granularity === 'week' ? toUtcWeekStartKey(d) : toUtcDayKey(d));
+
+  interface BucketAcc {
+    sessions: Set<string>;
+    users: Set<string>;
+    screenViews: number;
+    lessonsOpened: number;
+    lessonsCompleted: number;
+    questionsTotal: number;
+    questionsCorrect: number;
+  }
+
+  const buckets = new Map<string, BucketAcc>();
+
+  const ensureBucket = (key: string): BucketAcc => {
+    let acc = buckets.get(key);
+    if (!acc) {
+      acc = {
+        sessions: new Set<string>(),
+        users: new Set<string>(),
+        screenViews: 0,
+        lessonsOpened: 0,
+        lessonsCompleted: 0,
+        questionsTotal: 0,
+        questionsCorrect: 0,
+      };
+      buckets.set(key, acc);
+    }
+    return acc;
+  };
+
+  // Pré-remplir les buckets continus pour éviter les trous sur la courbe
+  const cursor = new Date(startDay);
+  const stepDays = granularity === 'week' ? 7 : 1;
+  if (granularity === 'week') {
+    const firstWeek = toUtcWeekStartKey(cursor);
+    const [y, m, d] = firstWeek.split('-').map(Number);
+    cursor.setUTCFullYear(y, m - 1, d);
+  }
+  const endKey = getKey(endDay);
+  while (cursor.getTime() <= endDay.getTime() || getKey(cursor) === endKey) {
+    const k = getKey(cursor);
+    ensureBucket(k);
+    if (k === endKey && cursor.getTime() >= endDay.getTime()) break;
+    cursor.setUTCDate(cursor.getUTCDate() + stepDays);
+  }
+
+  const startMs = startDay.getTime();
+  const endMs = endDay.getTime() + 86_400_000 - 1;
+
+  for (const ev of events) {
+    const parsed = new Date(ev.created_at);
+    const ms = parsed.getTime();
+    if (Number.isNaN(ms) || ms < startMs || ms > endMs) continue;
+
+    const bucket = ensureBucket(getKey(parsed));
+    if (ev.session_id) bucket.sessions.add(ev.session_id);
+    if (ev.user_id) bucket.users.add(ev.user_id);
+
+    if (ev.event_type === 'screen_view') {
+      bucket.screenViews++;
+    }
+    if (ev.event_name === 'lesson_opened' || ev.event_name === 'lesson_started') {
+      bucket.lessonsOpened++;
+    } else if (ev.event_name === 'lesson_completed') {
+      bucket.lessonsCompleted++;
+    } else if (ev.event_name === 'question_answered') {
+      bucket.questionsTotal++;
+      if (ev.properties?.isCorrect === true) {
+        bucket.questionsCorrect++;
+      }
+    }
+  }
+
+  const points: TimeSeriesPoint[] = Array.from(buckets.entries())
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([date, b]) => ({
+      date,
+      sessions: b.sessions.size,
+      screenViews: b.screenViews,
+      activeUsers: b.users.size,
+      lessonsOpened: b.lessonsOpened,
+      lessonsCompleted: b.lessonsCompleted,
+      questionsTotal: b.questionsTotal,
+      questionsCorrect: b.questionsCorrect,
+      successRate:
+        b.questionsTotal > 0 ? Math.round((b.questionsCorrect / b.questionsTotal) * 100) : null,
+    }));
+
+  return { range, granularity, points };
 }

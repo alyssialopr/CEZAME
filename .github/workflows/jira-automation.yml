@@ -2,11 +2,10 @@ name: Jira Automation
 
 on:
   push:
-    branches-ignore:
-      - main
   pull_request:
     types: [closed]
     branches:
+      - staging
       - main
 
 permissions:
@@ -14,58 +13,71 @@ permissions:
   pull-requests: read
 
 jobs:
-  move-to-review:
-    if: github.event_name == 'push'
+  move-to-in-progress:
+    if: github.event_name == 'push' && github.ref_name != 'staging' && github.ref_name != 'main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 22
 
-      - name: Transition commit tickets to In Review
+      - name: Transition pushed commit tickets to En cours
         env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           JIRA_BASE_URL: ${{ secrets.JIRA_BASE_URL }}
           JIRA_USER_EMAIL: ${{ secrets.JIRA_USER_EMAIL }}
           JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
           JIRA_PROJECT_KEY: ${{ vars.JIRA_PROJECT_KEY }}
-          JIRA_TARGET_STATUS: ${{ vars.JIRA_STATUS_REVIEW || 'In Review,Review' }}
-          JIRA_SKIP_STATUSES: ${{ vars.JIRA_STATUS_DONE || 'Done' }}
-        run: |
-          COMMIT_MESSAGES=$(node -e '
-            const fs = require("node:fs");
-            const event = JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH, "utf8"));
-            const msgs = (event.commits || []).map((c) => c.message).join("\n");
-            process.stdout.write(msgs);
-          ')
-          export JIRA_SOURCE_TEXT="$COMMIT_MESSAGES"
-          node .github/scripts/jira-transition.mjs
+          JIRA_TARGET_STATUS: ${{ vars.JIRA_STATUS_IN_PROGRESS || 'En cours,In Progress' }}
+          JIRA_SKIP_STATUSES: ${{ vars.JIRA_STATUS_REVIEW || 'Revue en cours,In Review,Review' }},${{ vars.JIRA_STATUS_DONE || 'Terminé(e),Terminé,Done' }}
+        run: node .github/scripts/jira-from-event.mjs
+
+  move-to-review:
+    if: >
+      (github.event_name == 'push' && github.ref_name == 'staging') ||
+      (github.event_name == 'pull_request' && github.event.pull_request.merged == true && github.base_ref == 'staging')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Transition staging tickets to Revue en cours
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          JIRA_BASE_URL: ${{ secrets.JIRA_BASE_URL }}
+          JIRA_USER_EMAIL: ${{ secrets.JIRA_USER_EMAIL }}
+          JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
+          JIRA_PROJECT_KEY: ${{ vars.JIRA_PROJECT_KEY }}
+          JIRA_TARGET_STATUS: ${{ vars.JIRA_STATUS_REVIEW || 'Revue en cours,In Review,Review' }}
+          JIRA_SKIP_STATUSES: ${{ vars.JIRA_STATUS_DONE || 'Terminé(e),Terminé,Done' }}
+        run: node .github/scripts/jira-from-event.mjs
 
   move-to-done:
-    if: github.event_name == 'pull_request' && github.event.pull_request.merged == true
+    if: >
+      (github.event_name == 'push' && github.ref_name == 'main') ||
+      (github.event_name == 'pull_request' && github.event.pull_request.merged == true && github.base_ref == 'main')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 22
 
-      - name: Transition merged PR tickets to Done
+      - name: Transition main tickets to Terminé(e)
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           JIRA_BASE_URL: ${{ secrets.JIRA_BASE_URL }}
           JIRA_USER_EMAIL: ${{ secrets.JIRA_USER_EMAIL }}
           JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
           JIRA_PROJECT_KEY: ${{ vars.JIRA_PROJECT_KEY }}
-          JIRA_TARGET_STATUS: ${{ vars.JIRA_STATUS_DONE || 'Done' }}
-        run: |
-          PR_COMMITS=$(gh api "repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/commits" --paginate --jq '.[].commit.message' || true)
-          PR_META=$(node -e '
-            const fs = require("node:fs");
-            const event = JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH, "utf8"));
-            const pr = event.pull_request || {};
-            process.stdout.write([pr.title || "", pr.body || ""].join("\n"));
-          ')
-          export JIRA_SOURCE_TEXT="${PR_COMMITS}
-          ${PR_META}"
-          node .github/scripts/jira-transition.mjs
+          JIRA_TARGET_STATUS: ${{ vars.JIRA_STATUS_DONE || 'Terminé(e),Terminé,Done' }}
+        run: node .github/scripts/jira-from-event.mjs
