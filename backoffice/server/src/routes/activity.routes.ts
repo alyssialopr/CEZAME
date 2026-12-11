@@ -11,6 +11,77 @@ let userMapCache: Map<string, { email: string; username: string }> = new Map();
 let cacheLastUpdated = 0;
 const CACHE_TTL = 30000; // 30 secondes
 
+export interface GlobalVisitStats {
+  uniqueSessions: number;
+  totalScreenViews: number;
+  homeViews: number;
+  uniqueAuthenticatedUsers: number;
+  firstEventAt: string | null;
+  platforms: Record<string, number>;
+}
+
+let globalVisitsCache: GlobalVisitStats | null = null;
+let globalVisitsCacheAt = 0;
+
+async function getGlobalVisitStats(): Promise<GlobalVisitStats> {
+  const now = Date.now();
+  if (globalVisitsCache && now - globalVisitsCacheAt < CACHE_TTL) {
+    return globalVisitsCache;
+  }
+
+  const PAGE_SIZE = 1000;
+  let offset = 0;
+  const sessions = new Set<string>();
+  const users = new Set<string>();
+  const platforms: Record<string, number> = Object.create(null);
+  let totalScreenViews = 0;
+  let homeViews = 0;
+  let firstEventAt: string | null = null;
+
+  while (true) {
+    const { data, error } = await supabaseAdmin
+      .from('user_events')
+      .select('session_id, user_id, event_type, screen_name, properties, created_at')
+      .order('created_at', { ascending: true })
+      .range(offset, offset + PAGE_SIZE - 1);
+
+    if (error || !data || data.length === 0) break;
+
+    if (!firstEventAt) {
+      firstEventAt = data[0].created_at;
+    }
+
+    for (const row of data) {
+      if (row.session_id) sessions.add(row.session_id);
+      if (row.user_id) users.add(row.user_id);
+      if (row.event_type === 'screen_view') {
+        totalScreenViews++;
+        if (row.screen_name === '/') homeViews++;
+      }
+      const platform = row.properties?.platform;
+      if (typeof platform === 'string' && platform) {
+        platforms[platform] = (platforms[platform] || 0) + 1;
+      }
+    }
+
+    if (data.length < PAGE_SIZE) break;
+    offset += PAGE_SIZE;
+  }
+
+  const result: GlobalVisitStats = {
+    uniqueSessions: sessions.size,
+    totalScreenViews,
+    homeViews,
+    uniqueAuthenticatedUsers: users.size,
+    firstEventAt,
+    platforms,
+  };
+
+  globalVisitsCache = result;
+  globalVisitsCacheAt = now;
+  return result;
+}
+
 async function getUserInfoMap(): Promise<Map<string, { email: string; username: string }>> {
   const now = Date.now();
   if (userMapCache.size > 0 && now - cacheLastUpdated < CACHE_TTL) {
@@ -138,11 +209,15 @@ router.get('/stats', requireAuth, async (_req: AuthenticatedRequest, res) => {
       return;
     }
 
-    const stats = aggregateActivity(recentEvents || [], todayIso);
+    const [stats, globalVisits] = await Promise.all([
+      Promise.resolve(aggregateActivity(recentEvents || [], todayIso)),
+      getGlobalVisitStats(),
+    ]);
 
     res.json({
       totalEvents: totalEvents || 0,
       eventsToday: eventsToday || 0,
+      globalVisits,
       ...stats,
     });
   } catch (err: any) {

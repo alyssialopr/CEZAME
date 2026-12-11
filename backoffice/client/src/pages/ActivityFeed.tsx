@@ -270,6 +270,78 @@ export const ActivityFeed: React.FC = () => {
           </div>
         )}
 
+        {/* 1b. CHIFFRES GLOBAUX DEPUIS LE LANCEMENT */}
+        {visibleWidgets.overview && stats?.globalVisits && (
+          <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <div className="w-8 h-8 rounded-xl bg-cyan-50 text-cyan-600 flex items-center justify-center">
+                  <Smartphone size={18} />
+                </div>
+                <div>
+                  <h4 className="text-sm font-bold text-slate-900">Chiffres globaux depuis le lancement</h4>
+                  <p className="text-xs text-slate-500">
+                    {stats.globalVisits.firstEventAt
+                      ? `Historique complet depuis le ${new Date(stats.globalVisits.firstEventAt).toLocaleDateString('fr-FR', {
+                          day: 'numeric',
+                          month: 'long',
+                          year: 'numeric',
+                        })}`
+                      : 'Historique complet des événements'}
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              <div className="p-4 rounded-xl bg-slate-50 border border-slate-100">
+                <p className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Visites (Sessions)</p>
+                <p className="text-2xl font-extrabold text-slate-900 mt-1">
+                  {stats.globalVisits.uniqueSessions.toLocaleString('fr-FR')}
+                </p>
+              </div>
+
+              <div className="p-4 rounded-xl bg-slate-50 border border-slate-100">
+                <p className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Pages Vues</p>
+                <p className="text-2xl font-extrabold text-cyan-700 mt-1">
+                  {stats.globalVisits.totalScreenViews.toLocaleString('fr-FR')}
+                </p>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  dont {stats.globalVisits.homeViews.toLocaleString('fr-FR')} sur l'accueil
+                </p>
+              </div>
+
+              <div className="p-4 rounded-xl bg-slate-50 border border-slate-100">
+                <p className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Utilisateurs Connectés</p>
+                <p className="text-2xl font-extrabold text-indigo-700 mt-1">
+                  {stats.globalVisits.uniqueAuthenticatedUsers.toLocaleString('fr-FR')}
+                </p>
+                <p className="text-[11px] text-slate-500 mt-0.5">comptes uniques</p>
+              </div>
+
+              <div className="p-4 rounded-xl bg-slate-50 border border-slate-100">
+                <p className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Plateformes</p>
+                <div className="flex flex-wrap gap-1.5 mt-2">
+                  {Object.entries(stats.globalVisits.platforms).length > 0 ? (
+                    Object.entries(stats.globalVisits.platforms).map(([platform, count]) => (
+                      <span
+                        key={platform}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-xs font-bold text-slate-700"
+                      >
+                        <span className="capitalize">{platform}</span>
+                        <span className="text-slate-400">·</span>
+                        <span>{count.toLocaleString('fr-FR')}</span>
+                      </span>
+                    ))
+                  ) : (
+                    <span className="text-xs text-slate-400">Aucune donnée</span>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* 2. BLOC POPULARITÉ DES CATÉGORIES (FINANCE VS VOITURE VS SANTÉ...) */}
         {visibleWidgets.categories && stats?.categoryStats && (
           <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">

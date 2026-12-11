@@ -6,8 +6,10 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import ConfettiCannon from "react-native-confetti-cannon";
 import { useProgress } from "@/hooks/useProgress";
 import { useRewards } from "@/hooks/useRewards";
+import { useAppSettings } from "@/hooks/useAppSettings";
+import { FeedbackPromptModal } from "@/components/FeedbackPromptModal";
 import { tracker } from "@/services/trackerService";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 
 // La mascotte occupe ~24 % de la hauteur d'écran + 5 px (entre 101 et 225 px) :
 // sur un petit téléphone, le bouton CONTINUER reste visible sans défilement.
@@ -26,6 +28,8 @@ export default function ScoreScreen() {
   const router = useRouter();
   const { data: progress } = useProgress();
   const { addGems } = useRewards();
+  const { isTestMode, feedbackFormUrl } = useAppSettings();
+  const [feedbackModalVisible, setFeedbackModalVisible] = useState(false);
   const rewardedRef = useRef(false);
 
   const { correct, total, hearts, xp } = useLocalSearchParams<{
@@ -45,6 +49,15 @@ export default function ScoreScreen() {
 
   function handleFinish() {
     tracker.trackClick('score_finish_button');
+    if (isTestMode && feedbackFormUrl) {
+      setFeedbackModalVisible(true);
+      return;
+    }
+    router.dismissTo("/");
+  }
+
+  function handleCloseFeedbackModal() {
+    setFeedbackModalVisible(false);
     router.dismissTo("/");
   }
 
@@ -135,6 +148,13 @@ export default function ScoreScreen() {
           </TouchableOpacity>
         </View>
       </View>
+      {isTestMode && feedbackFormUrl && (
+        <FeedbackPromptModal
+          visible={feedbackModalVisible}
+          feedbackFormUrl={feedbackFormUrl}
+          onClose={handleCloseFeedbackModal}
+        />
+      )}
     </SafeAreaView>
   );
 }
