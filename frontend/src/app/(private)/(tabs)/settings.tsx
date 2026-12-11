@@ -38,6 +38,7 @@ import { useAuth } from '@/providers/AuthProvider';
 import { useTutorial } from '@/providers/TutorialProvider';
 import { useProgress } from '@/hooks/useProgress';
 import { useRewards } from '@/hooks/useRewards';
+import { useAppSettings } from '@/hooks/useAppSettings';
 import { useServiceWorker } from '@/hooks/useServiceWorker';
 import { supabase } from '@/lib/supabase';
 import { tracker } from '@/services/trackerService';
@@ -49,6 +50,7 @@ export default function SettingsScreen() {
   const { data: progress } = useProgress();
   const { requestTutorial } = useTutorial();
   const { resetRewards } = useRewards();
+  const { isTestMode } = useAppSettings();
   const {
     isSupported: isPwaSupported,
     updateAvailable,
@@ -282,83 +284,73 @@ export default function SettingsScreen() {
           <View style={styles.profileInfo}>
             <Text style={styles.profileName}>{username}</Text>
             <Text style={styles.profileEmail}>{email}</Text>
-            <View style={styles.testerBadge}>
-              <Sparkles size={12} color="#7C4DFF" />
-              <Text style={styles.testerBadgeText}>Session Testeur MVP</Text>
+            {isTestMode && (
+              <View style={styles.testerBadge}>
+                <Sparkles size={12} color="#7C4DFF" />
+                <Text style={styles.testerBadgeText}>Session Testeur MVP</Text>
+              </View>
+            )}
+          </View>
+        </View>
+
+        {/* SECTION 1 : ZONE DE TESTS UTILISATEURS (Mode test uniquement) */}
+        {isTestMode && (
+          <View style={styles.section}>
+            <View style={styles.sectionHeaderRow}>
+              <FlaskConical size={18} color="#7C4DFF" />
+              <Text style={styles.sectionTitle}>Tests Utilisateurs & Démo</Text>
+            </View>
+
+            <View style={styles.card}>
+              <TouchableOpacity
+                style={styles.row}
+                onPress={handleResetForTesting}
+                activeOpacity={0.7}>
+                <View style={[styles.iconContainer, { backgroundColor: '#FEE2E2' }]}>
+                  <Trash2 size={18} color="#EF4444" />
+                </View>
+                <View style={styles.rowTextContainer}>
+                  <Text style={[styles.rowTitle, { color: '#DC2626' }]}>
+                    Réinitialiser le parcours de test
+                  </Text>
+                  <Text style={styles.rowSubtitle}>
+                    Efface le bilan et repart de zéro (pour un autre testeur)
+                  </Text>
+                </View>
+                <ChevronRight size={18} color="#DC2626" />
+              </TouchableOpacity>
             </View>
           </View>
-        </View>
+        )}
 
-        {/* SECTION 1 : ZONE DE TESTS UTILISATEURS */}
-        <View style={styles.section}>
-          <View style={styles.sectionHeaderRow}>
-            <FlaskConical size={18} color="#7C4DFF" />
-            <Text style={styles.sectionTitle}>Tests Utilisateurs & Démo</Text>
+        {/* SECTION 2 : AVIS & FEEDBACK (Mode test uniquement) */}
+        {isTestMode && (
+          <View style={styles.section}>
+            <View style={styles.sectionHeaderRow}>
+              <MessageSquareHeart size={18} color="#10B981" />
+              <Text style={styles.sectionTitle}>Ton Avis de Testeur</Text>
+            </View>
+
+            <View style={styles.card}>
+              <TouchableOpacity
+                style={styles.row}
+                testID="open-feedback-modal"
+                onPress={() => setFeedbackModalVisible(true)}
+                activeOpacity={0.7}>
+                <View style={[styles.iconContainer, { backgroundColor: '#D1FAE5' }]}>
+                  <Heart size={18} color="#059669" />
+                </View>
+                <View style={styles.rowTextContainer}>
+                  <Text style={styles.rowTitle}>Donner mon avis sur Cézame</Text>
+                  <Text style={styles.rowSubtitle}>
+                    Partage tes impressions, ce qui t'a plu ou bloqué
+                  </Text>
+                </View>
+                <ChevronRight size={18} color="#94A3B8" />
+              </TouchableOpacity>
+            </View>
           </View>
-
-          <View style={styles.card}>
-            <TouchableOpacity
-              style={[styles.row, styles.rowBorder]}
-              onPress={handleResetForTesting}
-              activeOpacity={0.7}>
-              <View style={[styles.iconContainer, { backgroundColor: '#FEE2E2' }]}>
-                <Trash2 size={18} color="#EF4444" />
-              </View>
-              <View style={styles.rowTextContainer}>
-                <Text style={[styles.rowTitle, { color: '#DC2626' }]}>
-                  Réinitialiser le parcours de test
-                </Text>
-                <Text style={styles.rowSubtitle}>
-                  Efface le bilan et repart de zéro (pour un autre testeur)
-                </Text>
-              </View>
-              <ChevronRight size={18} color="#DC2626" />
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={styles.row}
-              onPress={handleReplayTutorial}
-              activeOpacity={0.7}>
-              <View style={[styles.iconContainer, { backgroundColor: '#EDE4FF' }]}>
-                <RotateCcw size={18} color="#7C4DFF" />
-              </View>
-              <View style={styles.rowTextContainer}>
-                <Text style={styles.rowTitle}>Revoir le tutoriel interactif</Text>
-                <Text style={styles.rowSubtitle}>
-                  Relance les bulles d'aide guidées
-                </Text>
-              </View>
-              <ChevronRight size={18} color="#94A3B8" />
-            </TouchableOpacity>
-          </View>
-        </View>
-
-        {/* SECTION 2 : AVIS & FEEDBACK */}
-        <View style={styles.section}>
-          <View style={styles.sectionHeaderRow}>
-            <MessageSquareHeart size={18} color="#10B981" />
-            <Text style={styles.sectionTitle}>Ton Avis de Testeur</Text>
-          </View>
-
-          <View style={styles.card}>
-            <TouchableOpacity
-              style={styles.row}
-              testID="open-feedback-modal"
-              onPress={() => setFeedbackModalVisible(true)}
-              activeOpacity={0.7}>
-              <View style={[styles.iconContainer, { backgroundColor: '#D1FAE5' }]}>
-                <Heart size={18} color="#059669" />
-              </View>
-              <View style={styles.rowTextContainer}>
-                <Text style={styles.rowTitle}>Donner mon avis sur Cézame</Text>
-                <Text style={styles.rowSubtitle}>
-                  Partage tes impressions, ce qui t'a plu ou bloqué
-                </Text>
-              </View>
-              <ChevronRight size={18} color="#94A3B8" />
-            </TouchableOpacity>
-          </View>
-        </View>
+        )}
 
         {/* SECTION 3 : PRÉFÉRENCES */}
         <View style={styles.section}>
@@ -384,7 +376,7 @@ export default function SettingsScreen() {
               />
             </View>
 
-            <View style={styles.row}>
+            <View style={[styles.row, styles.rowBorder]}>
               <View style={[styles.iconContainer, { backgroundColor: '#F1F5F9' }]}>
                 <Bell size={18} color="#475569" />
               </View>
@@ -399,6 +391,22 @@ export default function SettingsScreen() {
                 thumbColor={notificationsEnabled ? '#1A1A1A' : '#FFFFFF'}
               />
             </View>
+
+            <TouchableOpacity
+              style={styles.row}
+              onPress={handleReplayTutorial}
+              activeOpacity={0.7}>
+              <View style={[styles.iconContainer, { backgroundColor: '#EDE4FF' }]}>
+                <RotateCcw size={18} color="#7C4DFF" />
+              </View>
+              <View style={styles.rowTextContainer}>
+                <Text style={styles.rowTitle}>Revoir le tutoriel interactif</Text>
+                <Text style={styles.rowSubtitle}>
+                  Relance les bulles d'aide guidées
+                </Text>
+              </View>
+              <ChevronRight size={18} color="#94A3B8" />
+            </TouchableOpacity>
           </View>
         </View>
 
