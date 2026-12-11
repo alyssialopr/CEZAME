@@ -186,9 +186,19 @@ export interface UserActivityEvent {
   user_username?: string;
 }
 
+export interface GlobalVisitStats {
+  uniqueSessions: number;
+  totalScreenViews: number;
+  homeViews: number;
+  uniqueAuthenticatedUsers: number;
+  firstEventAt: string | null;
+  platforms: Record<string, number>;
+}
+
 export interface ActivityStats {
   totalEvents: number;
   eventsToday: number;
+  globalVisits?: GlobalVisitStats;
   activeUsersToday: number;
   totalUsers: number;
   topScreens: { screen: string; count: number }[];
