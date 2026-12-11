@@ -95,9 +95,10 @@ export function OrderExercise({
   isRevealedRef.current = isRevealed;
 
   const rowLayoutsRef = useRef<Record<number, LayoutRectangle>>({});
+  const rowRefs = useRef<Record<number, any>>({});
+  const dragRowCentersRef = useRef<number[]>([]);
   const dragSourceIndexRef = useRef<number | null>(null);
-  const dragStartYRef = useRef<number>(0);
-  const dragStartHeightRef = useRef<number>(60);
+  const dragStartCenterYRef = useRef<number>(0);
 
   // Réinitialiser / mélanger quand la question change
   useEffect(() => {
@@ -131,9 +132,36 @@ export function OrderExercise({
             if (disabledRef.current || isRevealedRef.current) return;
             dragSourceIndexRef.current = handleIndex;
             hoverIndexRef.current = handleIndex;
-            const layout = rowLayoutsRef.current[handleIndex];
-            dragStartYRef.current = layout?.y ?? handleIndex * 64;
-            dragStartHeightRef.current = layout?.height ?? 60;
+
+            const orderLen = currentOrderRef.current.length;
+            const fallbackCenters = Array.from({ length: orderLen }, (_, i) => {
+              const l = rowLayoutsRef.current[i];
+              return l ? l.y + l.height / 2 : i * 72 + 30;
+            });
+            dragRowCentersRef.current = fallbackCenters;
+            dragStartCenterYRef.current = fallbackCenters[handleIndex] ?? handleIndex * 72 + 30;
+
+            // Mesure en coordonnées fenêtre au moment exact du début du drag
+            const measuredCenters = [...fallbackCenters];
+            let measuredCount = 0;
+            for (let i = 0; i < orderLen; i++) {
+              const rawNode = rowRefs.current[i];
+              const node = rawNode?.getNode ? rawNode.getNode() : rawNode;
+              if (node && typeof node.measureInWindow === 'function') {
+                node.measureInWindow((_x: number, y: number, _w: number, h: number) => {
+                  if (h > 0) {
+                    measuredCenters[i] = y + h / 2;
+                  }
+                  measuredCount += 1;
+                  if (measuredCount === orderLen) {
+                    dragRowCentersRef.current = measuredCenters;
+                    dragStartCenterYRef.current =
+                      measuredCenters[handleIndex] ?? dragStartCenterYRef.current;
+                  }
+                });
+              }
+            }
+
             dragY.setValue(0);
             setDraggedIndex(handleIndex);
             setHoverIndex(handleIndex);
@@ -145,27 +173,19 @@ export function OrderExercise({
 
             dragY.setValue(gestureState.dy);
 
-            const draggedCenterY =
-              dragStartYRef.current + dragStartHeightRef.current / 2 + gestureState.dy;
-
+            const draggedCenterY = dragStartCenterYRef.current + gestureState.dy;
+            const centers = dragRowCentersRef.current;
             const orderLen = currentOrderRef.current.length;
+
             let targetIndex = sourceIndex;
+            let minDist = Infinity;
             for (let i = 0; i < orderLen; i++) {
-              const rowLayout = rowLayoutsRef.current[i];
-              if (!rowLayout) continue;
-              const top = rowLayout.y;
-              const bottom = rowLayout.y + rowLayout.height;
-              if (draggedCenterY >= top && draggedCenterY <= bottom) {
+              const c = centers[i];
+              if (typeof c !== 'number') continue;
+              const dist = Math.abs(draggedCenterY - c);
+              if (dist < minDist) {
+                minDist = dist;
                 targetIndex = i;
-                break;
-              }
-              if (i === 0 && draggedCenterY < top) {
-                targetIndex = 0;
-                break;
-              }
-              if (i === orderLen - 1 && draggedCenterY > bottom) {
-                targetIndex = orderLen - 1;
-                break;
               }
             }
 
@@ -284,6 +304,9 @@ export function OrderExercise({
             return (
               <Animated.View
                 key={item.id || index}
+                ref={(el: any) => {
+                  rowRefs.current[index] = el;
+                }}
                 onLayout={(e) => {
                   rowLayoutsRef.current[index] = e.nativeEvent.layout;
                 }}
