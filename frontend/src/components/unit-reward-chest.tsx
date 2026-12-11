@@ -128,14 +128,9 @@ export function UnitRewardChest({
         </View>
 
         <Animated.View style={{ transform: [{ translateY: pressAnim }] }}>
-          <TouchableOpacity
-            style={styles.claimedChest}
-            onPressIn={handlePressIn}
-            onPressOut={handlePressOut}
-            onPress={onOpenChest}
-            activeOpacity={0.88}>
+          <View style={styles.claimedChest}>
             <Check size={36} color="#15803D" strokeWidth={3} />
-          </TouchableOpacity>
+          </View>
         </Animated.View>
         <Text style={styles.chestSubtext}>Unité accomplie</Text>
       </View>

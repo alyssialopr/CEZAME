@@ -403,6 +403,7 @@ export function LessonPath({
     unitTitle: string;
     reward: UnitReward;
   } | null>(null);
+  const isClaimingChestRef = useRef(false);
 
   // État de la modale de plus de vies
   const [isOutOfHeartsModalOpen, setIsOutOfHeartsModalOpen] = useState(false);
@@ -434,6 +435,16 @@ export function LessonPath({
   };
 
   const handleOpenChest = (unitId: string, unitTitle: string, unitIndex: number) => {
+    const targetUnit = units?.find((u) => u.id === unitId);
+    const isUnitDone =
+      Boolean(targetUnit) &&
+      targetUnit!.lessons.length > 0 &&
+      targetUnit!.lessons.every((l) => l.status === "completed");
+
+    if (!isUnitDone || isChestClaimed(unitId) || activeRewardModal || isClaimingChestRef.current) {
+      return;
+    }
+
     // Tirage au sort de la récompense (XP ou Diamants + Badge)
     const reward = drawUnitReward(category.id, unitIndex);
     setActiveRewardModal({
@@ -568,9 +579,13 @@ export function LessonPath({
         categoryColor={mainColor}
         reward={activeRewardModal?.reward || null}
         onClaim={async () => {
-          if (activeRewardModal) {
+          if (!activeRewardModal || isClaimingChestRef.current) return;
+          isClaimingChestRef.current = true;
+          try {
             await claimChest(activeRewardModal.unitId, activeRewardModal.reward);
             setActiveRewardModal(null);
+          } finally {
+            isClaimingChestRef.current = false;
           }
         }}
       />

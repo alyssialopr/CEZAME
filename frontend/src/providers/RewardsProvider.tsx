@@ -88,10 +88,14 @@ export function RewardsProvider({ children }: { children: React.ReactNode }) {
   // Réclamer la récompense d'une unité
   const claimChest = useCallback(
     async (unitId: string, reward: UnitReward) => {
+      let alreadyClaimed = false;
       setState((prev) => {
-        const newClaimed = prev.claimedChests.includes(unitId)
-          ? prev.claimedChests
-          : [...prev.claimedChests, unitId];
+        if (prev.claimedChests.includes(unitId)) {
+          alreadyClaimed = true;
+          return prev;
+        }
+
+        const newClaimed = [...prev.claimedChests, unitId];
 
         const newBadges = prev.unlockedBadges.includes(reward.badge.key)
           ? prev.unlockedBadges
@@ -112,6 +116,8 @@ export function RewardsProvider({ children }: { children: React.ReactNode }) {
 
         return updatedState;
       });
+
+      if (alreadyClaimed) return;
 
       // Si la récompense est de l'XP, mise à jour dans Supabase progress
       if (reward.type === 'xp' && session?.user?.id) {
