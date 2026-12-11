@@ -9,6 +9,26 @@ export type Json =
 export interface Database {
   public: {
     Tables: {
+      app_settings: {
+        Row: {
+          id: string
+          is_test_mode: boolean
+          feedback_form_url: string | null
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          is_test_mode?: boolean
+          feedback_form_url?: string | null
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          is_test_mode?: boolean
+          feedback_form_url?: string | null
+          updated_at?: string
+        }
+      }
       units: {
         Row: {
           id: string

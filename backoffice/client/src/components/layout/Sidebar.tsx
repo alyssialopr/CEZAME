@@ -9,6 +9,7 @@ import {
   Activity,
   ShieldCheck,
   History,
+  Settings as SettingsIcon,
   LogOut,
 } from 'lucide-react';
 import { Badge } from '../ui/Badge.js';
@@ -24,6 +25,7 @@ export const Sidebar: React.FC = () => {
     { to: '/activity', label: "Journal d'Activité", icon: Activity },
     ...(isSuperadmin ? [{ to: '/admins', label: 'Administrateurs', icon: ShieldCheck }] : []),
     { to: '/audit-logs', label: 'Journal d’Audit', icon: History },
+    { to: '/settings', label: 'Paramètres App', icon: SettingsIcon },
   ];
 
   return (

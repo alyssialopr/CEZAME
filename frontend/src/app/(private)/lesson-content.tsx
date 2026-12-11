@@ -172,8 +172,8 @@ const styles = StyleSheet.create({
     paddingVertical: 16,
   },
   headerIconButton: {
-    width: 28,
-    height: 28,
+    width: 40,
+    height: 40,
     alignItems: "center",
     justifyContent: "center",
   },

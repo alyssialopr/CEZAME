@@ -179,7 +179,11 @@ export default function ProfileScreen() {
         <View style={styles.profileCard}>
           <TouchableOpacity
             style={styles.editButton}
-            onPress={openEdit}>
+            onPress={openEdit}
+            testID="profile-edit-button"
+            accessibilityRole="button"
+            accessibilityLabel="Modifier mon profil"
+            hitSlop={10}>
             <Pencil size={14} color="#8A8A99" />
           </TouchableOpacity>
 
